@@ -1,0 +1,57 @@
+name: Windows
+on:
+  push:
+    paths: ["windows/**", "desk-buddy/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Try everything it does
+        run: |
+          $test = Start-Process target\release\desk-buddy.exe "selftest shots" -Wait -PassThru
+          if ($test.ExitCode) { Get-Content $env:APPDATA\DeskBuddy\log.txt; exit 1 }
+      - name: See it live
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $exe = "target\release\desk-buddy.exe"
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+            $image.Save("$PWD\shots\$name.png")
+          }
+          function Weigh($name) {
+            $p.Refresh(); $before = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 5; $p.Refresh()
+            "{0}: {1:n1} MB in use, {2:n1} MB private, {3:n1} % of a core" -f $name, ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB), (($p.TotalProcessorTime.TotalSeconds - $before) * 20)
+          }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 12; Weigh "resting"; Shot "live-rest"
+          Start-Process $exe "trick cook" -Wait; Start-Sleep 3; Shot "live-cook"
+          Start-Process $exe "trick balloon" -Wait; Start-Sleep 4; Weigh "travelling"; Shot "live-trip"
+          Start-Sleep 14
+          1..30 | % { [System.Windows.Forms.SendKeys]::SendWait("a"); Start-Sleep -Milliseconds 120 }
+          Shot "live-typing"
+          Start-Process $exe "menu" -Wait; Start-Sleep 3; Shot "live-menu"; Weigh "with the menu"
+          $p.Refresh(); if ($p.HasExited) { "it died"; exit 1 }
+          Start-Process $exe "quit" -Wait; Start-Sleep 2
+          if (-not $p.HasExited) { "it does not leave"; exit 1 }
+          Get-Content $env:APPDATA\DeskBuddy\log.txt -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: windows/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-buddy-windows-x64
+          path: windows/target/release/desk-buddy.exe
