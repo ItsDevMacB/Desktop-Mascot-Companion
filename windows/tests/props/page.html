@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>…</title>
+<body style="background:#123;color:#fff;font:20px sans-serif">
+<video src="beat.wav" loop controls style="width:640px;height:360px;background:#000"></video>
+<p></p>
+<script>
+// Passes for the page of any site: ?tab=the title of its tab&title=&artist=&album=
+const asked = new URLSearchParams(location.search)
+const about = (key) => asked.get(key) || ''
+const [video, note] = [document.querySelector('video'), document.querySelector('p')]
+document.title = about('tab')
+if (about('title')) {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: about('title'), artist: about('artist'), album: about('album'),
+  })
+}
+const play = () => video.play().then(
+  () => { note.textContent = 'playing' },
+  (error) => { note.textContent = String(error); setTimeout(play, 500) },
+)
+play()
+</script>

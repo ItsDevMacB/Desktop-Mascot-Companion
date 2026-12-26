@@ -1,64 +1,74 @@
+# Builds the program for Windows and tries it on a real one. Each push to main has the short test. For all of
+# it, which takes some 15 minutes more: gh workflow run windows.yml
 name: Windows
 on:
   push:
+    branches: [main]
     paths: ["windows/**", "desk-buddy/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
+    inputs:
+      sections:
+        description: "What to try: startup mouse keys own screen media claude. Nothing is everything"
+        type: string
 permissions:
   contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: windows
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo test --release
-      - run: cargo build --release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: before
+        with:
+          path: &built |
+            ~/.cargo/registry
+            windows/target
+          key: windows-${{ hashFiles('windows/Cargo.lock', 'windows/.cargo/config.toml') }}
+      - run: cargo test --release --locked
+        working-directory: windows
+      - run: cargo build --release --locked
+        working-directory: windows
+      # Here, and not at the end, so that it does not depend on how the tests go.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.before.outputs.cache-hit != 'true'
+        with:
+          path: *built
+          key: ${{ steps.before.outputs.cache-primary-key }}
       - name: Try everything it does
+        working-directory: windows
         run: |
-          $test = Start-Process target\release\desk-buddy.exe "selftest shots" -Wait -PassThru
+          $test = Start-Process target\release\desk-buddy.exe "selftest tests\shots" -Wait -PassThru
           if ($test.ExitCode) { Get-Content $env:APPDATA\DeskBuddy\log.txt; exit 1 }
-      - name: See it live
+      - name: A sound card, and the version before
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $exe = "target\release\desk-buddy.exe"
-          function Shot($name) {
-            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-            $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-            $image.Save("$PWD\shots\$name.png")
-          }
-          function Weigh($name) {
-            $p.Refresh(); $before = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 5; $p.Refresh()
-            "{0}: {1:n1} MB in use, {2:n1} MB private, {3:n1} % of a core" -f $name, ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB), (($p.TotalProcessorTime.TotalSeconds - $before) * 20)
-          }
-          $p = Start-Process $exe -PassThru
-          Start-Sleep 12; Weigh "resting"; Shot "live-rest"
-          Start-Process $exe "trick cook" -Wait; Start-Sleep 3; Shot "live-cook"
-          Start-Process $exe "trick balloon" -Wait; Start-Sleep 4; Weigh "travelling"; Shot "live-trip"
-          Start-Sleep 14
-          1..30 | % { [System.Windows.Forms.SendKeys]::SendWait("a"); Start-Sleep -Milliseconds 120 }
-          Shot "live-typing"
-          Start-Process $exe "menu" -Wait; Start-Sleep 3; Shot "live-menu"; Weigh "with the menu"
-          $p.Refresh(); if ($p.HasExited) { "it died"; exit 1 }
-          Start-Process $exe "quit" -Wait; Start-Sleep 2
-          if (-not $p.HasExited) { "it does not leave"; exit 1 }
-          # What Windows does at sign-in: run what the key says, without the first copy.
-          $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).DeskBuddy; $run
-          Start-Process cmd "/c start `"`" $run"; Start-Sleep 8
-          $own = Get-Process desk-buddy -ErrorAction SilentlyContinue
-          if ($own.Path -ne "$env:LOCALAPPDATA\DeskBuddy\desk-buddy.exe") { "it does not start with Windows: $($own.Path)"; exit 1 }
-          Start-Process $own.Path "quit" -Wait
-          "starts with Windows: yes"
-          Get-Content $env:APPDATA\DeskBuddy\log.txt -ErrorAction SilentlyContinue
-      - uses: actions/upload-artifact@v4
+          gh release download v1.1.0 -p desk-buddy.exe -D older
+          ./windows/tests/sound.ps1
+      - name: See it live
+        shell: powershell
+        timeout-minutes: 30
+        env:
+          SECTIONS: ${{ github.event_name == 'push' && 'startup keys' || inputs.sections }}
+        run: |
+          $older = "$PWD\older\desk-buddy.exe"; if (-not (Test-Path $older)) { $older = '' }
+          .\windows\tests\live.ps1 "$PWD\windows\target\release\desk-buddy.exe" -older $older -only $env:SECTIONS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: shots
-          path: windows/shots
-      - uses: actions/upload-artifact@v4
+          path: windows/tests/shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: desk-buddy-windows-x64
           path: windows/target/release/desk-buddy.exe
