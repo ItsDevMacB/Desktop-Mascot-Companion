@@ -47,7 +47,7 @@ jobs:
           if (-not $p.HasExited) { "it does not leave"; exit 1 }
           # What Windows does at sign-in: run what the key says, without the first copy.
           $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).DeskBuddy; $run
-          Start-Process cmd "/c start `"`" $run" -Wait; Start-Sleep 6
+          Start-Process cmd "/c start `"`" $run"; Start-Sleep 8
           $own = Get-Process desk-buddy -ErrorAction SilentlyContinue
           if ($own.Path -ne "$env:LOCALAPPDATA\DeskBuddy\desk-buddy.exe") { "it does not start with Windows: $($own.Path)"; exit 1 }
           Start-Process $own.Path "quit" -Wait
