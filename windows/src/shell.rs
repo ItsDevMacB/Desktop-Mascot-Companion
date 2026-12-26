@@ -1,7 +1,7 @@
 //! Dealings with Windows: its messages, the icon by the clock, its menu and the colour picker.
 
 use crate::others::process_of;
-use crate::screen::{new_window, pointer, CLASS};
+use crate::screen::{new_window, CLASS};
 use crate::senses;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -32,7 +32,8 @@ pub enum Event {
     TrayClick,
     /// The same, with the keyboard.
     TrayKey,
-    TrayMenu,
+    /// Where it was asked for: by the pointer or, with the keyboard, by the icon.
+    TrayMenu(i32, i32),
     /// The one that was chosen in the menu of the icon, from one on, or zero.
     TrayChoice(usize),
     TrayGone,
@@ -130,7 +131,10 @@ fn main_message(message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         TRAY_MESSAGE => match l.0 as u32 & 0xFFFF {
             NIN_SELECT => tell(Event::TrayClick),
             NIN_KEYSELECT => tell(Event::TrayKey),
-            WM_CONTEXTMENU => tell(Event::TrayMenu),
+            WM_CONTEXTMENU => {
+                let (x, y) = point(LPARAM(w.0 as isize));
+                tell(Event::TrayMenu(x, y))
+            }
             _ => LRESULT(0),
         },
         MEDIA_MESSAGE => tell(Event::Media),
@@ -445,19 +449,18 @@ fn aside(main: HWND, message: u32, show: impl FnOnce() -> usize + Send + 'static
     started.is_ok()
 }
 
-/// Opens the menu of the icon, by the pointer. `items` are texts with a mark. The one that is chosen comes as
-/// an event, or none. Says whether it has opened.
-pub fn ask_menu(main: HWND, items: Vec<(String, bool)>) -> bool {
+/// Opens the menu of the icon there. `items` are texts with a mark. The one that is chosen comes as an event,
+/// or none. Says whether it has opened.
+pub fn ask_menu(main: HWND, at: (i32, i32), items: Vec<(String, bool)>) -> bool {
     aside(main, CHOICE_MESSAGE, move || {
-        show_menu(&items).unwrap_or_else(|error| {
+        show_menu(at, &items).unwrap_or_else(|error| {
             crate::log(&format!("the menu of the icon does not open: {error}"));
             0
         })
     })
 }
 
-fn show_menu(items: &[(String, bool)]) -> Result<usize> {
-    let at = pointer();
+fn show_menu((x, y): (i32, i32), items: &[(String, bool)]) -> Result<usize> {
     // SAFETY: the window and the menu are ours, and both are given back here. If there is no menu, Windows
     // does it with the window as soon as the thread is over.
     unsafe {
@@ -471,7 +474,7 @@ fn show_menu(items: &[(String, bool)]) -> Result<usize> {
             // Otherwise it would stay there when clicking elsewhere.
             let _ = SetForegroundWindow(window);
             let how = TPM_RETURNCMD | TPM_NONOTIFY;
-            TrackPopupMenu(menu, how, at.x, at.y, None, window, None).0 as usize
+            TrackPopupMenu(menu, how, x, y, None, window, None).0 as usize
         });
         let _ = DestroyMenu(menu);
         let _ = DestroyWindow(window);

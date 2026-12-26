@@ -505,7 +505,7 @@ impl App {
         self.paint_panel(false);
     }
 
-    fn open_tray_menu(&mut self) {
+    fn open_tray_menu(&mut self, at: (i32, i32)) {
         let item = |key: &str, is_on: bool| (self.texts.get(key).to_string(), is_on);
         let items = vec![
             item("win.open", false),
@@ -513,7 +513,7 @@ impl App {
             item("panel.quiet", self.config.is_on("quiet")),
             item("win.quit", false),
         ];
-        if shell::ask_menu(self.main, items) {
+        if shell::ask_menu(self.main, at, items) {
             self.tray_menus += 1;
         }
     }
@@ -556,7 +556,7 @@ impl App {
             // It comes twice.
             Event::TrayKey if self.panel.is_some() => {}
             Event::TrayKey => self.toggle_panel(false),
-            Event::TrayMenu => self.open_tray_menu(),
+            Event::TrayMenu(x, y) => self.open_tray_menu((x, y)),
             Event::TrayChoice(number) => self.choose_in_tray(number),
             Event::TrayGone => {
                 if let Some(tray) = &mut self.tray {
@@ -655,13 +655,13 @@ impl App {
     }
 }
 
-/// The first time, it puts itself where it starts with Windows. From then on that is up to its switch, and
-/// all there is to do is to keep that copy up to date: this may be a newer version.
+/// The first time, it puts itself where it starts with Windows. From then on that is up to you, and all there
+/// is to do is to keep that copy up to date: this may be a newer version.
 fn mind_startup(config: &mut Config) {
     let is_first = !config.is_on("is_settled");
     // It may be the first time only because it has lost its settings, and you had turned it off.
     let wants = startup::starts_up() || (is_first && !startup::is_turned_off());
-    let is_done = !wants || startup::start_up(true);
+    let is_done = if wants { startup::start_up(true) } else { startup::keep_up() };
     if is_first && is_done {
         config.set("is_settled", json!(true));
     }

@@ -67,7 +67,7 @@ pub fn outputs() -> Vec<Output> {
     list
 }
 
-pub fn pointer() -> POINT {
+fn pointer() -> POINT {
     let mut at = POINT::default();
     // SAFETY: the answer is a variable of ours.
     let _ = unsafe { GetCursorPos(&mut at) };

@@ -22,10 +22,15 @@ const RUN_NAME: PCWSTR = w!("DeskBuddy");
 
 /// Whether it does: it has asked for it, and you have not turned it off outside of here.
 pub fn starts_up() -> bool {
+    has_asked() && !is_turned_off()
+}
+
+/// Whether it has asked for it, whatever you have said about it outside of here.
+fn has_asked() -> bool {
     let kind = RRF_RT_REG_SZ;
     // SAFETY: it only asks whether it is there: there is nothing to write on.
     let asked = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, kind, None, None, None) };
-    asked.is_ok() && !is_turned_off()
+    asked.is_ok()
 }
 
 /// Whether you have turned it off in the Task Manager or in the settings of Windows.
@@ -71,17 +76,28 @@ fn settle() -> std::io::Result<PathBuf> {
     Ok(own)
 }
 
+/// The path of that copy, up to date.
+fn settled() -> Option<PathBuf> {
+    let own = settle();
+    if let Err(error) = &own {
+        crate::log(&format!("starting up with Windows could not be set: {error}"));
+    }
+    own.ok()
+}
+
+/// Keeps the copy up to date and changes nothing else. Turned off outside of here, it can be turned on there
+/// as well, and it should not be an old one that comes back. Says whether it could.
+pub fn keep_up() -> bool {
+    !has_asked() || settled().is_some()
+}
+
 /// Starts with Windows, as part of the session of the user. Not as a service: those live in a session
 /// with no screen, where nobody would see it. Says whether it could.
 pub fn start_up(is_on: bool) -> bool {
-    let path = match if is_on { settle() } else { Ok(PathBuf::new()) } {
-        Ok(path) => path.display().to_string(),
-        Err(error) => {
-            crate::log(&format!("starting up with Windows could not be set: {error}"));
-            return false;
-        }
-    };
-    let text: Vec<u16> = format!("\"{path}\" start").encode_utf16().chain([0]).collect();
+    let own = if is_on { settled() } else { Some(PathBuf::new()) };
+    let Some(own) = own else { return false };
+    let line = format!("\"{}\" start", own.display());
+    let text: Vec<u16> = line.encode_utf16().chain([0]).collect();
     let (value, size) = (Some(text.as_ptr() as _), (text.len() * 2) as u32);
     // SAFETY: `text` is that long and outlives the calls.
     let done = unsafe {

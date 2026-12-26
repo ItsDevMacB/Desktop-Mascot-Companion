@@ -138,11 +138,14 @@ if (Wants 'startup') {
   Leave; Remove-Item $download; Launch "$env:SystemRoot\System32\cmd.exe" "/c start `"`" $((Get-ItemProperty $run).DeskBuddy)"; Start-Sleep 6
   Say ((Get-Process desk-buddy -ErrorAction SilentlyContinue).Path -eq $own) 'signing in starts it, even without the download' ''
 
-  # Turned off in the Task Manager. Then on and off again in its own menu.
+  # Turned off in the Task Manager, where it can be turned on as well. Then on and off again in its own menu.
   $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
   if (-not (Test-Path $approved)) { New-Item $approved -Force | Out-Null }
-  Leave; Set-ItemProperty $approved DeskBuddy ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary; Remove-Item $own
-  Fresh; Say (-not (Test-Path $own)) 'turned off in the Task Manager, it stays off' ''
+  Leave; Set-ItemProperty $approved DeskBuddy ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
+  if ($older) { Copy-Item $older $own -Force } else { Remove-Item $own }
+  Fresh; $veto = (Get-ItemProperty $approved).DeskBuddy
+  Say ($veto -and $veto[0] -eq 3) 'turned off in the Task Manager, it stays off' "$veto"
+  Say ((Get-FileHash $own).Hash -eq (Get-FileHash $exe).Hash) 'and up to date, for when you turn it on there' ''
   Say (MenuIn { Order 'menu' }) 'opened again, the program shows its menu' "in $took ms"
   OnMenu 320 221; [Desk]::Wheel(-30); Start-Sleep 1; Shot 'startup-off'; OnMenu 192 603; Shot 'startup-on'
   $veto = (Get-ItemProperty $approved).DeskBuddy
@@ -227,7 +230,7 @@ if (Wants 'own') {
   Taskbar; Say (Until 30 { [Desk]::HasIcon() }) 'which comes back with a new taskbar' ''; Start-Sleep 5
   $at = [Desk]::Icon(); [Desk]::Point(($at.Left + $at.Right) / 2, ($at.Top + $at.Bottom) / 2); Start-Sleep 1
   [Desk]::Button(8); [Desk]::Button(16); Start-Sleep 1; Shot 'icon-menu'
-  Say ([Desk]::Open('#32768')) 'the right button on it opens its menu' "$($at.Left),$($at.Top) $($at.Right - $at.Left)x$($at.Bottom - $at.Top)"
+  Say ([Desk]::Open('#32768')) 'the right button on it opens its menu' "$([Desk]::Open('#32768')) by $($at.Left),$($at.Top)"
   Mark; Order 'trick love'; Expect 'the pet goes on with its life meanwhile' 'doing love' 5
   Keys '{ESC}'; Say (-not [Desk]::Open('#32768')) 'Esc closes it' ([Desk]::Open('#32768'))
   [Desk]::Point(($at.Left + $at.Right) / 2, ($at.Top + $at.Bottom) / 2); Start-Sleep 1

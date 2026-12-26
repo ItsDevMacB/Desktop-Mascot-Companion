@@ -47,8 +47,9 @@ What it cannot notice:
   installs no hook.
 - **Media**: the title, artist, album and app in the media controls of Windows, and the titles of your
   windows, every two seconds. It keeps none of it.
-- **Sound**, only while it dances: what the computer plays, never the microphone. It works out how much
-  louder it gets from one moment to the next, for a few seconds, and forgets the rest. Nothing is recorded.
+- **Sound**, only while there is music and the pet is awake and on the screen: what the computer plays, never
+  the microphone. It works out how much louder it gets from one moment to the next, for a few seconds, and
+  forgets the rest. Nothing is recorded.
 - **Claude Code**: the status in `%USERPROFILE%\.claude\sessions\*.json`. Never your conversations.
 - **Files**: it writes its settings and a short log of errors to `%APPDATA%\DeskBuddy`. To start with
   Windows, it copies itself to `%LOCALAPPDATA%\DeskBuddy` and adds a `DeskBuddy` value to your `Run`
