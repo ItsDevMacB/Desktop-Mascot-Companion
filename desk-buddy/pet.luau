@@ -449,20 +449,24 @@ local function edgeUnder(pointerX, pointerY)
   return nil
 end
 
+-- Loose at `release`, it flies off or falls. Unless it may be left in the air: then that is where it stays.
+local function drop(release, now)
+  world.ground = world.floor
+  local next = Ways.letGo(release, world, not settings.falls)
+  if next then
+    return depart(next)
+  end
+  x, y = Ways.inside(x, world), math.clamp(y, 0, world.floor)
+  world.ground = y
+  arrive(math.floor(clock * Acts.FPS), nil, now)
+end
+
 local function letGo(at)
   local vx, vy = hand.speed(at)
   local edge = edgeUnder(hand.pointerX, hand.pointerY)
   isDizzy = hand.isSick
   hand, turn = nil, 0
-  world.ground = world.floor
-  local next = Ways.letGo({ x = x, y = y, vx = vx, vy = vy, edge = edge }, world, not settings.falls)
-  local f = math.floor(clock * Acts.FPS)
-  if next == nil then
-    x, y = Ways.inside(x, world), math.clamp(y, 0, world.floor)
-    world.ground = y
-    return arrive(f, nil, at)
-  end
-  depart(next)
+  drop({ x = x, y = y, vx = vx, vy = vy, edge = edge }, at)
 end
 
 local function onHand(event)
@@ -647,15 +651,24 @@ function onExit()
   if isLeaving then
     return
   end
-  local f = math.floor(clock * Acts.FPS)
+  local f, now = math.floor(clock * Acts.FPS), noctalia.nowMs()
+  local vx, vy = 0, 0
+  if hand then
+    vx, vy = hand.speed(now)
+  end
   noctalia.state.set("last", {
-    at = noctalia.nowMs(),
+    at = now,
     unit = UNIT,
     x = x,
     y = y,
+    vx = vx,
+    vy = vy,
     turn = turn,
-    ground = heightLeftAt(),
+    isDizzy = isDizzy or (hand ~= nil and hand.isSick),
+    -- In the hand it has left the place where it was.
+    ground = if hand then nil else heightLeftAt(),
     isTravelling = way ~= nil or hand ~= nil,
+    isHeld = hand ~= nil,
     brain = brain.memory(f),
     shift = shift.memory(),
     notice = if notice then { text = notice.text, age = f - (notice.since or f) } else nil,
@@ -669,7 +682,7 @@ local function enter()
 end
 
 -- Carries on from what the one before it left. A trip cannot be resumed: in the air it falls from
--- there, on foot it stops.
+-- there, on foot it stops. If you had it in your hand, it is as if you had let go.
 local function goOn(before)
   local grown, bw, bh = before.unit - UNIT, BODY.w * UNIT, BODY.h * UNIT
   local wasAt = { x = before.x + grown * BODY.w / 2, y = before.y + grown * BODY.h }
@@ -686,8 +699,15 @@ local function goOn(before)
     y = -SHEET.h * UNIT
     depart(Trips.entrance(x, world))
   elseif wasAt.y < y - 1 then
-    x, y = wasAt.x, wasAt.y
-    depart(Ways.toss({ x = x, y = y, vx = 0, vy = 0, turn = (before.turn + 180) % 360 - 180 }, world))
+    x, y, isDizzy = wasAt.x, wasAt.y, before.isDizzy == true
+    local tilt = (before.turn + 180) % 360 - 180
+    -- An older version may have left it without the speed.
+    local release = { x = x, y = y, vx = before.vx or 0, vy = before.vy or 0, turn = tilt }
+    if before.isHeld then
+      drop(release, noctalia.nowMs())
+    else
+      depart(Ways.toss(release, world))
+    end
   end
 end
 

@@ -170,18 +170,19 @@ function Pen.new(unit, inks)
   -- painted solid: over nothing, a compositor that blurs behind layers would show a pale patch.
   pen.glaze = pen.box
 
-  -- A letter sprite; every letter is `size` units wide. `ink` repaints all of it in one colour. A
-  -- fading sprite loses more and more of its pixels.
-  function pen.art(rows, x, y, size, ink)
+  -- A letter sprite; every letter is `size` units wide. `ink` repaints all of it in one colour, and
+  -- `edge` makes it that much thicker on every side. A fading sprite loses more and more of its pixels.
+  function pen.art(rows, x, y, size, ink, edge)
+    edge = edge or 0
     local level = math.clamp(math.ceil(fade * SOLID - 0.5), 0, SOLID)
     local side = if isFlipped then Pen.SHEET.x + Pen.BODY.w - x - left else Pen.SHEET.x + x + left
     local ceiling = Pen.SHEET.y + y + top
     for _, c in cutsOf(rows, level) do
-      local at = if isFlipped then side - (c.x + c.w) * size else side + c.x * size
-      local down = ceiling + c.y * size
+      local at = (if isFlipped then side - (c.x + c.w) * size else side + c.x * size) - edge
+      local down = ceiling + c.y * size - edge
       local x0, y0 = (at * unit + 0.5) // 1, (down * unit + 0.5) // 1
-      local width = ((at + c.w * size) * unit + 0.5) // 1 - x0
-      local height = ((down + c.h * size) * unit + 0.5) // 1 - y0
+      local width = ((at + c.w * size + 2 * edge) * unit + 0.5) // 1 - x0
+      local height = ((down + c.h * size + 2 * edge) * unit + 0.5) // 1 - y0
       if width > 0 and height > 0 then
         table.insert(pen.rects, { x = x0, y = y0, w = width, h = height, fill = inks[ink or c.letter], fade = 1 })
       end
@@ -190,7 +191,7 @@ function Pen.new(unit, inks)
 
   -- A white sprite that floats by itself. Its dark edge keeps it in sight over a white page.
   function pen.float(rows, x, y, size)
-    pen.art(rows, x + size / 2, y + size / 2, size, "k")
+    pen.art(rows, x, y, size, "k", size / 2)
     pen.art(rows, x, y, size)
   end
 

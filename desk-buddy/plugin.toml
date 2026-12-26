@@ -1,6 +1,6 @@
 id           = "itsdevmacb/desk-buddy"
 name         = "Desk Buddy"
-version      = "1.1.0"
+version      = "1.2.0"
 # 52: paint-only transforms (Noctalia 5.5.0). Layers, which let it leave the bar, came with 36.
 plugin_api   = 52
 author       = "ItsDevMacB"

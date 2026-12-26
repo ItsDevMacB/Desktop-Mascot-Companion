@@ -119,6 +119,31 @@ local function areaOf(rects, unit)
   return count, cells
 end
 
+test("a white sprite that floats has a dark edge on every side", function()
+  for size, rows in { Art.ZED, Art.NOTES[1], Art.NOTES[2] } do
+    local pen = Pen.new(UNIT, Art.INKS)
+    pen.float(rows, 0, 0, 1 + size / 2)
+    local paint = {}
+    for _, r in pen.rects do
+      for x = r.x, r.x + r.w - 1 do
+        for y = r.y, r.y + r.h - 1 do
+          paint[x * 1000 + y] = r.fill
+        end
+      end
+    end
+    local whites = 0
+    for at, fill in paint do
+      if fill == Art.INKS.w then
+        whites += 1
+        for _, beside in { at - 1000, at + 1000, at - 1, at + 1 } do
+          assert(paint[beside], "a white side with nothing beside it")
+        end
+      end
+    end
+    assert(whites > 0, "there is something white")
+  end
+end)
+
 test("turning keeps its shape, and quarter turns are exact", function()
   local pen = Pen.new(2, Art.INKS)
   Acts.stand.draw(pen, 0, AROUND)
@@ -931,11 +956,68 @@ test("tells music from video", function()
     { { identity = "mpv", url = "file:///home/me/song.flac" }, "music" },
     { { identity = "Lollypop" }, "music" },
     { { identity = "Spotify", status = "Paused" }, nil },
+    { { url = "https://www.mixcloud.com/somebody/a-set/" }, "music" },
+    { { url = "https://www.youtube.com/watch?v=abc", title = "Track", album = "Record" }, "music" },
   }
   for i, case in cases do
     eq(Media.kindOf(player(case[1])), case[2], "case " .. i)
   end
   eq(Media.kindOf(nil), nil)
+end)
+
+test("a song in a video site is still a song", function()
+  local function kindOf(title, channel)
+    return Media.kindOf(player({ url = "https://www.youtube.com/watch?v=abc", title = title, artists = { channel } }))
+  end
+  local songs = {
+    { "Bad Example - Track", "Bad Example" },
+    { "BAD EXAMPLE - Track", "Bad Example Oficial" },
+    { "Track (Letra)", "Letras y más" },
+    { "Somebody - Track (feat. Another)", "A label" },
+    { "Track (Remix)", "A label" },
+    { "Track (En Vivo)", "A label" },
+    { "Track (Live at the Arena)", "A label" },
+    { "Reggaeton Mix 2024", "DJ Somebody" },
+    { "Grandes éxitos de los 80", "Recuerdos" },
+    { "MÚSICA PARA ESTUDIAR", "Calma" },
+    { "GRANDES ÉXITOS DE LOS 80", "Recuerdos" },
+    { "Somebody || Another Music Sessions #53", "Another" },
+    { "Track", "Somebody - Topic" },
+  }
+  for _, song in songs do
+    eq(kindOf(song[1], song[2]), "music", song[1])
+  end
+  local videos = {
+    { "How to build a shed", "Some channel" },
+    { "Hero (Live Action) - Trailer", "A studio" },
+    { "Física para principiantes", "Clases" },
+    { "Partido completo EN VIVO", "Deportes" },
+    { "A - B", "" },
+    { "News - today", "Newsroom" },
+    { "Cómo mejorar tu letra", "Clases" },
+    { "Your first jam session, explained", "Guitar lessons" },
+  }
+  for _, video in videos do
+    eq(kindOf(video[1], video[2]), "video", video[1])
+  end
+end)
+
+test("knows the players by the names that Windows gives them", function()
+  local cases = {
+    { { identity = "Chrome", title = "How to build a shed", artists = { "Some channel" } }, "video" },
+    { { identity = "MSEdge", title = "Track", artists = { "Somebody" }, album = "Record" }, "music" },
+    { { identity = "TheBrowserCompany.Arc_ttt1ap7aakyb4!Arc", title = "A film" }, "video" },
+    { { identity = "Spotify.exe", title = "Track" }, "music" },
+    { { identity = "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", title = "Netflix" }, "video" },
+    { { identity = "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", title = "Track" }, "music" },
+    { { identity = "Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", title = "A film" }, "video" },
+    { { identity = "mpc-hc64.exe", title = "film.mkv" }, "video" },
+    { { identity = "PotPlayerMini64.exe", title = "film.mkv" }, "video" },
+    { { identity = "VideoLAN.VLC_paz6r1rewnh0a!App", title = "Track", album = "Record" }, "music" },
+  }
+  for i, case in cases do
+    eq(Media.kindOf(player(case[1])), case[2], "case " .. i)
+  end
 end)
 
 print(`{passed} passed, {failed} failed`)

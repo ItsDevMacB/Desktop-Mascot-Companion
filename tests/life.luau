@@ -113,12 +113,9 @@ local function hand(world, phase, more)
   world.wait(0.016)
 end
 
--- Grabs it by the middle and throws it, `vx` and `vy` in pixels per second. The pointer stays on the
+-- Grabs it by the middle and swings it, `vx` and `vy` in pixels per second. The pointer stays on the
 -- screen, and what it says of itself is measured from the corner of the grip.
-local function throw(world, vx, vy)
-  if not world.entries.grip or not world.layers.grip.margins then
-    return
-  end
+local function swing(world, vx, vy)
   local grip, screen = world.layers.grip.margins, world.outputs[1]
   local x, y = 50, 30
   local from = { x = x, y = y, t = world.now }
@@ -128,11 +125,17 @@ local function throw(world, vx, vy)
     y = math.clamp(y + vy * 0.016, -grip.top, screen.height - 1 - grip.top)
     hand(world, "drag", { x = x, y = y, fromX = from.x, fromY = from.y, fromT = from.t })
   end
-  hand(world, "up")
 end
 
--- Picks it up, takes it somewhere else and lets go of it there without a swing.
-local function carry(world, dx, dy)
+local function throw(world, vx, vy)
+  if world.entries.grip and world.layers.grip.margins then
+    swing(world, vx, vy)
+    hand(world, "up")
+  end
+end
+
+-- Picks it up, takes it somewhere else and holds it still there.
+local function hold(world, dx, dy)
   local x, y = 50, 30
   local from = { x = x, y = y, t = world.now }
   hand(world, "down")
@@ -140,6 +143,11 @@ local function carry(world, dx, dy)
     local done = math.min(1, i / 30)
     hand(world, "drag", { x = x + dx * done, y = y + dy * done, fromX = from.x, fromY = from.y, fromT = from.t })
   end
+end
+
+-- The same, and lets go of it.
+local function carry(world, dx, dy)
+  hold(world, dx, dy)
   hand(world, "up")
 end
 
@@ -776,6 +784,52 @@ test("caught in the air by a change of settings, it comes down from there", func
   local newX, newY = bodyAt(world)
   assert(math.abs(newX - x) < 30 and math.abs(newY - y) < 90, `from {x}, {y} to {newX}, {newY}`)
   settle(world, 15)
+end)
+
+test("caught in the hand by a change of settings, it flies off the way it was going", function()
+  local world = settledWorld()
+  swing(world, -1500, -1300)
+  local x, y = bodyAt(world)
+  world.set({ hat = "crown" })
+  world.wait(0.15)
+  local newX, newY = bodyAt(world)
+  assert(newX < x - 100 and newY < y - 60, `from {x}, {y} to {newX}, {newY}`)
+  settle(world, 20)
+end)
+
+test("caught in a hand that holds it still, it stays there only if it may be left in the air", function()
+  local world = settledWorld({ falls = false })
+  for turn, dy in { -500, 200 } do
+    hold(world, -100, dy)
+    local x, y = bodyAt(world)
+    world.set({ hat = if turn == 1 then "crown" else "santa" })
+    world.wait(0.5)
+    eq(world.doing(), "stand", `turn {turn}`)
+    local newX, newY = bodyAt(world)
+    assert(math.abs(newX - x) <= 1 and math.abs(newY - y) <= 1, `turn {turn}: from {x}, {y} to {newX}, {newY}`)
+  end
+  world = settledWorld()
+  hold(world, -100, -500)
+  local _, y = bodyAt(world)
+  world.set({ hat = "crown" })
+  world.wait(0.5)
+  local _, newY = bodyAt(world)
+  assert(newY > y + 40, `it does not fall: from {y} to {newY}`)
+  settle(world, 20)
+end)
+
+test("spun around until its script starts again, it still lands dizzy", function()
+  local world = settledWorld()
+  local from = { x = 50, y = 30, t = world.now }
+  hand(world, "down")
+  for i = 1, 200 do
+    local angle = i / 6
+    local x, y = 50 + math.cos(angle) * 160 - 160, 30 - 200 + math.sin(angle) * 160
+    hand(world, "drag", { x = x, y = y, fromX = from.x, fromY = from.y, fromT = from.t })
+  end
+  world.wait(0.2)
+  world.set({ hat = "crown" })
+  waitFor(world, "reel", 10)
 end)
 
 test("caught on a walk by a change of settings, it just stops", function()
