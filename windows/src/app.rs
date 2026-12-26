@@ -614,6 +614,14 @@ pub fn run(order: &str) -> Outcome {
     let mut app = App::new(Config::load(), main)?;
     shell::claim_hotkey(main);
     app.paint_icon();
+    if !app.config.is_on("is_settled") {
+        // The first time. From then on it is up to the switch in the menu.
+        shell::start_up(true);
+        app.config.set("is_settled", json!(true));
+    } else if shell::starts_up() {
+        // It may be a newer version.
+        shell::start_up(true);
+    }
     let (media, window) = (app.media.clone(), main.0 as isize);
     senses::watch_media(move |news| {
         if let Ok(mut it) = media.lock() {

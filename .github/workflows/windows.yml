@@ -45,6 +45,13 @@ jobs:
           $p.Refresh(); if ($p.HasExited) { "it died"; exit 1 }
           Start-Process $exe "quit" -Wait; Start-Sleep 2
           if (-not $p.HasExited) { "it does not leave"; exit 1 }
+          # What Windows does at sign-in: run what the key says, without the first copy.
+          $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).DeskBuddy; $run
+          Start-Process cmd "/c start `"`" $run" -Wait; Start-Sleep 6
+          $own = Get-Process desk-buddy -ErrorAction SilentlyContinue
+          if ($own.Path -ne "$env:LOCALAPPDATA\DeskBuddy\desk-buddy.exe") { "it does not start with Windows: $($own.Path)"; exit 1 }
+          Start-Process $own.Path "quit" -Wait
+          "starts with Windows: yes"
           Get-Content $env:APPDATA\DeskBuddy\log.txt -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()

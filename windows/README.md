@@ -5,6 +5,7 @@ install: run `desk-buddy.exe` and it drops in.
 
 - Right click the pet, or click its icon by the clock, for the menu.
 - `Ctrl + Alt + Shift + M` hides it and brings it back.
+- It starts with Windows from the first time you run it. Turn that off in the menu, under *Habits*.
 - Drag it, throw it, stroke it. Its trips and tricks are the ones in the [plugin](../desk-buddy).
 
 The menu follows the theme, the accent colour and the language of Windows (English or Spanish), and
@@ -42,7 +43,8 @@ desk-buddy.exe show | hide | toggle | quiet on | quiet off | menu | quit
   installs no hook.
 - **Claude Code**: the status in `%USERPROFILE%\.claude\sessions\*.json`. Never your conversations.
 - **Media**: the title, artist, album and app that Windows shows in its own media controls.
-- **Files**: it writes its settings and a short error log to `%APPDATA%\DeskBuddy`. *Start with
-  Windows* adds a `DeskBuddy` value to your `Run` key. It does not use the network.
+- **Files**: it writes its settings and a short error log to `%APPDATA%\DeskBuddy`. To start with
+  Windows, it copies itself to `%LOCALAPPDATA%\DeskBuddy` and adds a `DeskBuddy` value to your `Run`
+  key. It does not use the network.
 
 It keeps its own tempo when it dances: following the beat, as the plugin does, is not in this version.

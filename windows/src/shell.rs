@@ -329,10 +329,32 @@ pub fn starts_up() -> bool {
     unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, RRF_RT_REG_SZ, None, None, None) }.is_ok()
 }
 
+/// A copy of the program in a place of its own, %LOCALAPPDATA%\DeskBuddy, so that it still starts with
+/// Windows after the download is moved or deleted.
+fn settle() -> std::io::Result<std::path::PathBuf> {
+    let current = std::env::current_exe()?;
+    let home = std::env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?;
+    let folder = std::path::Path::new(&home).join("DeskBuddy");
+    let own = folder.join("desk-buddy.exe");
+    std::fs::create_dir_all(&folder)?;
+    let is_same = |a: &std::path::Path, b: &std::path::Path| {
+        matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    };
+    if !is_same(&current, &own) {
+        std::fs::copy(&current, &own)?;
+    }
+    Ok(own)
+}
+
+/// Starts with Windows, as part of the session of the user. Not as a service: those live in a session
+/// with no screen, where nobody would see it.
 pub fn start_up(is_on: bool) {
+    let path = match if is_on { settle() } else { Ok(Default::default()) } {
+        Ok(path) => path.display().to_string(),
+        Err(error) => return crate::log(&format!("starting up with Windows could not be set: {error}")),
+    };
     let done = unsafe {
         if is_on {
-            let path = std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default();
             let text: Vec<u16> = format!("\"{path}\" start").encode_utf16().chain([0]).collect();
             let size = (text.len() * 2) as u32;
             RegSetKeyValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, REG_SZ.0, Some(text.as_ptr() as _), size)

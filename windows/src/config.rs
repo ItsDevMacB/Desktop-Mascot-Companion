@@ -19,7 +19,7 @@ fn defaults() -> Map<String, Value> {
         "size": "medium", "coat": "#d97757", "hat": "none", "glasses": "none", "pace": "medium",
         "walls": false, "follow_claude": true, "captions": true, "watch_typing": true, "roams": true,
         "falls": true, "sleep_after": 5, "above_fullscreen": false, "monitor": "", "floor_offset": 0,
-        "shown": true, "quiet": false, "place": null,
+        "shown": true, "quiet": false, "place": null, "is_settled": false,
     }) else {
         unreachable!()
     };
