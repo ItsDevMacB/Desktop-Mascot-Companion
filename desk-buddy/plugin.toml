@@ -1,0 +1,200 @@
+id           = "itsdevmacb/desk-buddy"
+name         = "Desk Buddy"
+version      = "1.1.0"
+# 52: paint-only transforms (Noctalia 5.5.0). Layers, which let it leave the bar, came with 36.
+plugin_api   = 52
+author       = "ItsDevMacB"
+license      = "MIT"
+dependencies = ["python3"]
+icon         = "paw"
+description  = "A pixel pet loose on your screen: it types, dances and works along with Claude Code. Throw it and see."
+tags         = ["fun", "animation", "media", "ai", "bar", "panel", "service"]
+
+[[setting]]
+key             = "size"
+type            = "select"
+label_key       = "settings.size.label"
+description_key = "settings.size.description"
+default         = "medium"
+options         = [
+  { value = "small", label_key = "settings.size.small" },
+  { value = "medium", label_key = "settings.size.medium" },
+  { value = "large", label_key = "settings.size.large" },
+  { value = "huge", label_key = "settings.size.huge" },
+]
+
+[[setting]]
+key             = "coat"
+type            = "color"
+label_key       = "settings.coat.label"
+description_key = "settings.coat.description"
+default         = "#d97757"
+
+[[setting]]
+key             = "hat"
+type            = "select"
+label_key       = "settings.hat.label"
+description_key = "settings.hat.description"
+default         = "none"
+options         = [
+  { value = "none", label_key = "settings.hat.none" },
+  { value = "cap", label_key = "settings.hat.cap" },
+  { value = "beanie", label_key = "settings.hat.beanie" },
+  { value = "tophat", label_key = "settings.hat.tophat" },
+  { value = "crown", label_key = "settings.hat.crown" },
+  { value = "sombrero", label_key = "settings.hat.sombrero" },
+  { value = "party", label_key = "settings.hat.party" },
+  { value = "santa", label_key = "settings.hat.santa" },
+]
+
+[[setting]]
+key             = "glasses"
+type            = "select"
+label_key       = "settings.glasses.label"
+description_key = "settings.glasses.description"
+default         = "none"
+options         = [
+  { value = "none", label_key = "settings.glasses.none" },
+  { value = "round", label_key = "settings.glasses.round" },
+  { value = "square", label_key = "settings.glasses.square" },
+  { value = "shades", label_key = "settings.glasses.shades" },
+  { value = "hearts", label_key = "settings.glasses.hearts" },
+  { value = "monocle", label_key = "settings.glasses.monocle" },
+]
+
+[[setting]]
+key             = "pace"
+type            = "select"
+label_key       = "settings.pace.label"
+description_key = "settings.pace.description"
+default         = "medium"
+options         = [
+  { value = "minimal", label_key = "settings.pace.minimal" },
+  { value = "low", label_key = "settings.pace.low" },
+  { value = "medium", label_key = "settings.pace.medium" },
+  { value = "high", label_key = "settings.pace.high" },
+]
+
+[[setting]]
+key             = "walls"
+type            = "bool"
+label_key       = "settings.walls.label"
+description_key = "settings.walls.description"
+default         = false
+
+[[setting]]
+key             = "follow_claude"
+type            = "bool"
+label_key       = "settings.follow_claude.label"
+description_key = "settings.follow_claude.description"
+default         = true
+
+[[setting]]
+key             = "captions"
+type            = "bool"
+label_key       = "settings.captions.label"
+description_key = "settings.captions.description"
+default         = true
+
+[[setting]]
+key             = "watch_typing"
+type            = "bool"
+label_key       = "settings.watch_typing.label"
+description_key = "settings.watch_typing.description"
+default         = true
+
+[[setting]]
+key             = "roams"
+type            = "bool"
+label_key       = "settings.roams.label"
+description_key = "settings.roams.description"
+default         = true
+
+[[setting]]
+key             = "falls"
+type            = "bool"
+label_key       = "settings.falls.label"
+description_key = "settings.falls.description"
+default         = true
+
+[[setting]]
+key             = "sleep_after"
+type            = "int"
+label_key       = "settings.sleep_after.label"
+description_key = "settings.sleep_after.description"
+default         = 5
+min             = 1
+max             = 60
+
+[[setting]]
+key             = "above_fullscreen"
+type            = "bool"
+label_key       = "settings.above_fullscreen.label"
+description_key = "settings.above_fullscreen.description"
+default         = false
+
+[[setting]]
+key             = "monitor"
+type            = "string"
+label_key       = "settings.monitor.label"
+description_key = "settings.monitor.description"
+default         = ""
+advanced        = true
+
+[[setting]]
+key             = "floor_offset"
+type            = "int"
+label_key       = "settings.floor_offset.label"
+description_key = "settings.floor_offset.description"
+default         = 0
+min             = -200
+max             = 600
+advanced        = true
+
+[[service]]
+id    = "senses"
+entry = "service.luau"
+
+# The pet. It never takes the pointer.
+[[layer]]
+id             = "pet"
+entry          = "pet.luau"
+layer          = "top"
+anchors        = ["top", "left"]
+width          = 360
+height         = 300
+exclusive_zone = -1
+click_through  = true
+output         = "focused"
+
+# What you grab: an invisible patch over its body.
+[[layer]]
+id             = "grip"
+entry          = "grip.luau"
+layer          = "top"
+anchors        = ["top", "left"]
+width          = 108
+height         = 72
+exclusive_zone = -1
+output         = "focused"
+
+[[panel]]
+id              = "panel"
+entry           = "panel.luau"
+width           = 344
+height          = "content"
+max_height      = 700
+placement       = "floating"
+position        = "auto"
+open_near_click = true
+
+[[widget]]
+id    = "face"
+entry = "widget.luau"
+
+  [[widget.setting]]
+  key             = "audio_spectrum"
+  type            = "bool"
+  label_key       = "settings.audio_spectrum.label"
+  description_key = "settings.audio_spectrum.description"
+  default         = true
