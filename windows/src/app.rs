@@ -1,86 +1,35 @@
 //! The program itself: joins the pet, its senses and its menu, and says when each one has its turn.
 
+use crate::claude::Claude;
 use crate::config::Config;
-use crate::panel::{all_tricks, any_trick, Action, Panel, Sight};
-use crate::screen::{choose_output, icon, is_covered, outputs, Layer, Output};
-use crate::script::{Script, Step};
-use crate::senses::{self, Claude, Processor};
-use crate::shell::{self, Event, Role, Tray};
+use crate::ears::Ears;
+use crate::media::{self, Playing};
+use crate::others::Cover;
+use crate::page::{any_trick, Action, Sight};
+use crate::panel::Panel;
+use crate::pet::{Pet, HELD, STANDING};
+use crate::screen::{choose_output, icon, output_at_hand, outputs, Output};
+use crate::script::Script;
+use crate::senses::{self, Processor};
+use crate::shell::{self, Event, PanelEvent, Role, Tray};
+use crate::startup::{self, Turn};
 use crate::text::Texts;
 use serde_json::{json, Value};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::DwmFlush;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE, VK_SHIFT};
-use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 
-type Outcome = Result<(), Box<dyn std::error::Error>>;
-type Media = Arc<Mutex<Option<(&'static str, String)>>>;
+pub type Outcome = Result<(), Box<dyn std::error::Error>>;
+type Media = Arc<Mutex<Option<Playing>>>;
 
 const SECOND: Duration = Duration::from_secs(1);
-/// On the move it follows the display, but no faster than this.
-const FRAME: Duration = Duration::from_millis(14);
 /// The presses are told in batches, on the beat of the clock: that way they do not tell when each was.
 const KEYS_MS: u128 = 500;
 const DRAWING_MS: u64 = 83;
-/// Body and sheet of the pet, in units, as in lib/pen.luau.
-const BODY: (i32, i32) = (36, 24);
-const SHEET: (i32, i32) = (120, 100);
 const HOT: f64 = 0.85;
 /// An agent that says nothing for this long is taken for gone.
 const SILENCE: Duration = Duration::from_secs(15 * 60);
-
-fn unit_for(size: &str) -> i32 {
-    match size {
-        "small" => 2,
-        "large" => 4,
-        "huge" => 6,
-        _ => 3,
-    }
-}
-
-/// The pet on the screen: its script and its two windows.
-struct Pet {
-    sheet: Layer,
-    grip: Layer,
-    next: Instant,
-    is_fast: bool,
-    is_covered: bool,
-    body: RECT,
-}
-
-impl Pet {
-    fn new(config: &Config, output: &Output) -> windows::core::Result<Self> {
-        let unit = unit_for(config.text("size")) as f64 * output.scale;
-        let side = |units: i32| (units as f64 * unit).round() as i32;
-        let grip = Layer::new(side(BODY.0), side(BODY.1), true)?;
-        shell::give_role(grip.window, Role::Grip);
-        let sheet = Layer::new(side(SHEET.0), side(SHEET.1), false)?;
-        Ok(Self { sheet, grip, next: Instant::now(), is_fast: false, is_covered: false, body: RECT::default() })
-    }
-
-    fn follow(&mut self, step: &Step, output: &Output, now: Instant) {
-        let place = |(x, y): (f64, f64)| {
-            let to = |at: f64, origin: i32| (at * output.scale).round() as i32 + origin;
-            (to(x, output.bounds.left), to(y, output.bounds.top))
-        };
-        if let Some(drawing) = &step.drawing {
-            self.sheet.paint(drawing);
-        }
-        let ((sx, sy), (gx, gy)) = (place(step.pet), place(step.grip));
-        self.sheet.place(sx, sy);
-        self.grip.place(gx, gy);
-        self.sheet.show(!self.is_covered);
-        self.grip.show(!self.is_covered);
-        self.body = RECT { left: gx, top: gy, right: gx + 1, bottom: gy + 1 };
-        self.is_fast = step.is_fast;
-        self.next = now + if step.is_fast { FRAME } else { Duration::from_secs_f64(step.interval.clamp(10.0, 2000.0) / 1000.0) };
-    }
-}
 
 struct App {
     config: Config,
@@ -88,15 +37,20 @@ struct App {
     epoch: Instant,
     main: HWND,
     output: Output,
+    cover: Cover,
     script: Script,
     pet: Option<Pet>,
     panel: Option<Panel>,
-    panel_closed: Instant,
+    panel_closed: Option<Instant>,
     tray: Option<Tray>,
+    /// How many menus of the icon are open: asking for another one closes the one before, but a bit later.
+    tray_menus: u32,
     doing: String,
     media: Media,
-    playing: Option<(&'static str, String)>,
-    is_playing_told: bool,
+    playing: Option<Playing>,
+    /// "music" or "video".
+    media_kind: Option<String>,
+    ears: Ears,
     processor: Processor,
     claude: Claude,
     agent: (String, Instant),
@@ -110,11 +64,17 @@ struct App {
     should_quit: bool,
 }
 
+/// Milliseconds since then.
+fn clock_from(epoch: Instant) -> impl Fn() -> f64 {
+    move || epoch.elapsed().as_secs_f64() * 1000.0
+}
+
 impl App {
     fn new(config: Config, main: HWND) -> Result<Self, Box<dyn std::error::Error>> {
         let epoch = Instant::now();
-        let output = choose_output(config.text("monitor"), "").ok_or("there is no monitor")?;
-        let script = Script::new(epoch)?;
+        let output = choose_output(&[config.text("monitor"), config.text("home")])
+            .ok_or("there is no monitor")?;
+        let script = Script::new(clock_from(epoch))?;
         script.configure(&config, &output)?;
         Ok(Self {
             config,
@@ -122,15 +82,18 @@ impl App {
             epoch,
             main,
             output,
+            cover: Cover::default(),
             script,
             pet: None,
             panel: None,
-            panel_closed: epoch,
+            panel_closed: None,
             tray: None,
-            doing: "stand".into(),
+            tray_menus: 0,
+            doing: STANDING.into(),
             media: Media::default(),
             playing: None,
-            is_playing_told: false,
+            media_kind: None,
+            ears: Ears::default(),
             processor: Processor::default(),
             claude: Claude::new(),
             agent: ("idle".into(), epoch),
@@ -155,17 +118,26 @@ impl App {
 
     /// Brings it out, with a script of its own from the start.
     fn come(&mut self) -> Outcome {
-        self.script = Script::new(self.epoch)?;
+        self.script = Script::new(clock_from(self.epoch))?;
         self.script.configure(&self.config, &self.output)?;
         self.tell("quiet", json!(self.config.is_on("quiet")));
         self.tell("shown", json!(true));
         self.tell("away", json!(self.is_away));
-        self.tell("media", json!(self.playing.as_ref().map(|it| it.0)));
+        self.tell("media", json!(self.media_kind));
         self.tell("editing", json!(self.panel.is_some()));
         self.tell("agent", json!({ "state": self.agent.0 }));
         self.script.start_pet()?;
-        self.pet = Some(Pet::new(&self.config, &self.output)?);
+        self.make_windows()?;
         self.live(false);
+        Ok(())
+    }
+
+    /// The windows of the pet, for its size and the scale of its monitor. Without them it comes out again, in
+    /// a while, by itself.
+    fn make_windows(&mut self) -> Outcome {
+        self.pet = None;
+        let is_covered = self.is_covered();
+        self.pet = Some(Pet::new(&self.config, &self.output, is_covered)?);
         Ok(())
     }
 
@@ -181,7 +153,12 @@ impl App {
             }
         };
         pet.follow(&step, &self.output, Instant::now());
-        self.doing = step.doing;
+        if self.doing != step.doing {
+            crate::trace(|| {
+                format!("doing {} at {:.0}, {:.0}", step.doing, step.grip.0, step.grip.1)
+            });
+            self.doing = step.doing;
+        }
         if let Some(place) = self.script.new_place() {
             self.config.set("place", json!({ "x": place.x, "y": place.y }));
         }
@@ -190,17 +167,20 @@ impl App {
         }
     }
 
-    fn reconfigure(&mut self, is_resized: bool) {
-        let done = self.script.configure(&self.config, &self.output).and_then(|()| {
-            if self.pet.is_some() { self.script.reconfigured() } else { Ok(()) }
-        });
+    /// Something is not as it was: the settings or, if it `has_moved`, the screen it is on.
+    fn reconfigure(&mut self, has_moved: bool, is_resized: bool) {
+        let (script, config, output) = (&self.script, &self.config, &self.output);
+        let done = match (&self.pet, has_moved) {
+            (None, _) => script.configure(config, output),
+            (Some(_), false) => script.reconfigure(config, output),
+            (Some(_), true) => script.move_to(config, output),
+        };
         if let Err(error) = done {
             crate::log(&format!("settings: {error}"));
         }
         if is_resized && self.pet.is_some() {
-            match Pet::new(&self.config, &self.output) {
-                Ok(pet) => self.pet = Some(pet),
-                Err(error) => crate::log(&format!("new size: {error}")),
+            if let Err(error) = self.make_windows() {
+                crate::log(&format!("new size: {error}"));
             }
         }
         self.live(false);
@@ -208,18 +188,36 @@ impl App {
 
     /// Another monitor, another resolution or the taskbar somewhere else.
     fn look_around(&mut self) {
-        let Some(output) = choose_output(self.config.text("monitor"), &self.output.name) else { return };
+        let names = [self.config.text("monitor"), self.config.text("home"), &self.output.name];
+        let Some(output) = choose_output(&names) else { return };
         if output == self.output {
             return;
         }
         let is_resized = output.scale != self.output.scale;
         self.output = output;
-        self.reconfigure(is_resized);
-        if self.pet.is_some() {
-            let _ = self.script.moved();
+        self.reconfigure(true, is_resized);
+        self.close_panel();
+    }
+
+    /// Dropped on another monitor, it stays there, unless you have chosen one for it. Says whether it has.
+    fn change_monitor(&mut self) -> bool {
+        if self.doing != HELD || !self.config.text("monitor").is_empty() {
+            return false;
         }
-        self.panel = None;
-        self.tell("editing", json!(false));
+        let Some(output) = output_at_hand().filter(|output| output.name != self.output.name) else {
+            return false;
+        };
+        crate::trace(|| format!("to {}", output.name));
+        let from = std::mem::replace(&mut self.output, output);
+        self.config.set("home", json!(self.output.name));
+        self.pet = None;
+        let done = self.script.carry(&from, &self.output).map_err(Into::into);
+        // Its windows are made again: the scale may be another one.
+        if let Err(error) = done.and_then(|()| self.make_windows()) {
+            crate::log(&format!("to another monitor: {error}"));
+        }
+        self.live(false);
+        true
     }
 
     // ── Settings ─────────────────────────────────────────────────────────────
@@ -243,7 +241,7 @@ impl App {
             }
             "quiet" => self.tell("quiet", value),
             "monitor" => self.look_around(),
-            _ => self.reconfigure(key == "size"),
+            _ => self.reconfigure(false, key == "size"),
         }
         if key == "coat" {
             self.paint_icon();
@@ -256,23 +254,32 @@ impl App {
     }
 
     fn paint_icon(&mut self) {
-        let side = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+        let side = shell::icon_side();
         // Its body is 36 units wide.
         let unit = side as f64 / 36.0;
         let height = (side + (24.0 * unit) as i32) / 2;
-        let Some(drawing) = self.script.act("stand", Some(1), unit, side, height) else { return };
-        let Ok(new) = icon(&drawing, side) else { return };
-        match &mut self.tray {
-            Some(tray) => tray.change(new),
-            None => self.tray = Some(Tray::new(self.main, new, self.texts.get("win.tip"))),
+        let Some(drawing) = self.script.act(STANDING, Some(1), unit, side, height) else { return };
+        match (icon(&drawing, side), &mut self.tray) {
+            (Ok(new), Some(tray)) => tray.change(new),
+            (Ok(new), None) => {
+                self.tray = Some(Tray::new(self.main, new, self.texts.get("win.tip")));
+            }
+            (Err(error), _) => crate::log(&format!("it has no icon: {error}")),
         }
     }
 
     // ── Senses ───────────────────────────────────────────────────────────────
 
+    /// Whether it is on the screen and may do as it likes: otherwise it has no use for what goes on.
+    fn is_awake(&self) -> bool {
+        self.pet.as_ref().is_some_and(|pet| !pet.is_covered)
+            && self.config.is_on("shown")
+            && !self.config.is_on("quiet")
+    }
+
     /// It hears the keyboard only while it may and has a use for it.
     fn mind_keys(&mut self) {
-        let wants = self.config.is_on("watch_typing") && self.config.is_on("shown") && !self.config.is_on("quiet");
+        let wants = self.is_awake() && self.config.is_on("watch_typing");
         if wants != self.is_listening {
             self.is_listening = wants;
             senses::listen_to_keys(self.main, wants);
@@ -281,8 +288,11 @@ impl App {
 
     fn hear_agent(&mut self, state: &str, seconds: Option<u64>) {
         const ECHO: Duration = Duration::from_secs(5);
-        let is_echo = self.agent.0 == state && self.agent.1.elapsed() < ECHO;
-        if !is_echo && ["working", "waiting", "done", "failed", "idle"].contains(&state) {
+        if !["working", "waiting", "done", "failed", "idle"].contains(&state) {
+            return crate::log(&format!("agents are never {state}"));
+        }
+        if self.agent.0 != state || self.agent.1.elapsed() >= ECHO {
+            crate::trace(|| format!("agent {state} {seconds:?}"));
             self.agent = (state.into(), Instant::now());
             let news = json!({ "state": state, "seconds": seconds });
             self.tell("agent", news);
@@ -291,8 +301,8 @@ impl App {
 
     fn feel(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
-        self.mind_keys();
-        let limit = Duration::from_secs(self.config.number("sleep_after").clamp(1, 600) as u64 * 60);
+        let limit =
+            Duration::from_secs(self.config.number("sleep_after").clamp(1, 600) as u64 * 60);
         let is_away = senses::idle() >= limit;
         if is_away != self.is_away {
             self.is_away = is_away;
@@ -308,12 +318,19 @@ impl App {
             self.hear_agent("idle", None);
         }
         if self.ticks % 5 == 0 {
+            // Windows does not always tell that the taskbar has moved.
+            self.look_around();
             self.hot_looks = if self.processor.load() >= HOT { self.hot_looks + 1 } else { 0 };
             self.tell("hot", json!(self.hot_looks >= 3));
             self.feel_battery();
+            match &mut self.tray {
+                Some(tray) => tray.insist(),
+                None => self.paint_icon(),
+            }
         }
         self.mind_fullscreen();
-        self.listen();
+        self.mind_keys();
+        self.mind_ears();
     }
 
     fn feel_battery(&mut self) {
@@ -326,28 +343,41 @@ impl App {
         self.was_draining = Some(drains);
     }
 
+    /// Whether something in fullscreen takes up its monitor, and it has to make way for it.
+    fn is_covered(&mut self) -> bool {
+        !self.config.is_on("above_fullscreen") && self.cover.is_over(&self.output)
+    }
+
     fn mind_fullscreen(&mut self) {
-        let is_hidden = !self.config.is_on("above_fullscreen") && is_covered(&self.output);
-        let is_raised = self.ticks % 5 == 0;
-        if let Some(pet) = &mut self.pet {
-            if pet.is_covered != is_hidden {
-                pet.is_covered = is_hidden;
-                pet.sheet.show(!is_hidden);
-                pet.grip.show(!is_hidden);
-            } else if is_raised && !is_hidden {
-                pet.sheet.raise();
-                pet.grip.raise();
-            }
+        let is_covered = self.is_covered();
+        // Not over its own menus.
+        let may_rise = self.panel.is_none() && self.tray_menus == 0;
+        let Some(pet) = &mut self.pet else { return };
+        pet.cover(is_covered);
+        if !is_covered && may_rise && self.ticks % 5 == 0 {
+            pet.raise();
         }
     }
 
-    fn listen(&mut self) {
-        let news = self.media.lock().map(|it| it.clone()).unwrap_or_default();
-        if news != self.playing || !self.is_playing_told {
-            self.is_playing_told = true;
-            self.playing = news;
-            self.tell("media", json!(self.playing.as_ref().map(|it| it.0)));
-        }
+    /// Something has started or stopped playing.
+    fn mind_media(&mut self) {
+        self.playing = self.media.lock().map(|it| it.clone()).unwrap_or_default();
+        self.media_kind = self.playing.as_ref().and_then(|it| match self.script.kind_of(it) {
+            Ok(kind) => Some(kind),
+            Err(error) => {
+                crate::log(&format!("music or video: {error}"));
+                None
+            }
+        });
+        crate::trace(|| format!("media {:?} {:?}", self.media_kind, self.playing));
+        self.tell("media", json!(self.media_kind));
+        self.mind_ears();
+    }
+
+    /// It listens to the music only while there is some and it is there to dance.
+    fn mind_ears(&mut self) {
+        let wants = self.is_awake() && self.media_kind.as_deref() == Some("music");
+        self.ears.listen(wants, shell::waker(self.main, shell::BEAT_MESSAGE));
     }
 
     // ── Orders ───────────────────────────────────────────────────────────────
@@ -355,6 +385,8 @@ impl App {
     fn trick(&self, name: &str) {
         if self.script.knows(name) {
             self.tell("ask", json!({ "name": name }));
+        } else {
+            crate::log(&format!("it does not know how to {name}"));
         }
     }
 
@@ -370,7 +402,9 @@ impl App {
             "show" => self.set("shown", json!(true)),
             "hide" => self.set("shown", json!(false)),
             "toggle" => self.toggle("shown"),
-            "quiet" if payload == "on" || payload == "off" => self.set("quiet", json!(payload == "on")),
+            "quiet" if payload == "on" || payload == "off" => {
+                self.set("quiet", json!(payload == "on"))
+            }
             "quiet" => self.toggle("quiet"),
             "trick" => self.trick(payload),
             "agent" => self.hear_agent(payload, None),
@@ -385,15 +419,12 @@ impl App {
     // ── Menu ─────────────────────────────────────────────────────────────────
 
     fn toggle_panel(&mut self, is_beside: bool) {
+        const JUST_NOW: Duration = Duration::from_millis(300);
         // Clicking the icon with the menu open first takes the focus away from it, which closes it.
-        if self.panel.is_some() || self.panel_closed.elapsed() < Duration::from_millis(300) {
+        if self.panel.is_some() || self.panel_closed.is_some_and(|at| at.elapsed() < JUST_NOW) {
             return self.close_panel();
         }
-        let anchor = self.pet.as_ref().filter(|_| is_beside).map(|pet| {
-            let unit = unit_for(self.config.text("size")) as f64 * self.output.scale;
-            let (w, h) = ((BODY.0 as f64 * unit) as i32, (BODY.1 as f64 * unit) as i32);
-            RECT { right: pet.body.left + w, bottom: pet.body.top + h, ..pet.body }
-        });
+        let anchor = self.pet.as_ref().filter(|_| is_beside).map(|pet| pet.body);
         match Panel::open(&self.output, anchor) {
             Ok(panel) => {
                 shell::give_role(panel.window, Role::Panel);
@@ -408,14 +439,16 @@ impl App {
         }
     }
 
+    /// Not while something of its own is open over it, which would go with it.
     fn close_panel(&mut self) {
-        if self.panel.take().is_some() {
-            self.panel_closed = Instant::now();
+        if self.panel.take_if(|panel| !panel.is_busy).is_some() {
+            self.panel_closed = Some(Instant::now());
             self.tell("editing", json!(false));
         }
     }
 
     fn paint_panel(&mut self, is_new_frame: bool) {
+        let Some(panel) = &mut self.panel else { return };
         let monitors: Vec<String> = outputs().into_iter().map(|it| it.name).collect();
         let sight = Sight {
             config: &self.config,
@@ -423,15 +456,16 @@ impl App {
             script: &self.script,
             monitors: &monitors,
             doing: &self.doing,
-            title: self.playing.as_ref().map_or("", |it| &it.1),
-            starts_up: shell::starts_up(),
+            title: self.playing.as_ref().map_or("", |it| &it.title),
+            starts_up: startup::starts_up(),
         };
-        if let Some(panel) = &mut self.panel {
-            if let Err(error) = panel.paint(&sight, is_new_frame) {
-                crate::log(&format!("the menu cannot be painted: {error}"));
-            }
-        }
+        let painted = panel.paint(&sight, is_new_frame);
         self.next_drawing = Instant::now() + Duration::from_millis(DRAWING_MS);
+        if let Err(error) = painted {
+            // Opening it again, it starts from scratch.
+            crate::log(&format!("the menu cannot be painted: {error}"));
+            self.close_panel();
+        }
     }
 
     fn act(&mut self, action: Action) {
@@ -442,40 +476,56 @@ impl App {
                 }
             }
             Action::Trick(name) => self.trick(&name),
-            Action::Surprise => self.trick(any_trick(self.epoch.elapsed().subsec_nanos() as usize / 1000)),
+            Action::Surprise => {
+                self.trick(any_trick(self.epoch.elapsed().subsec_nanos() as usize / 1000))
+            }
             Action::Set(key, value) => self.set(&key, value),
-            Action::Startup(is_on) => shell::start_up(is_on),
+            Action::Startup(is_on) => {
+                startup::start_up(is_on);
+            }
             Action::PickColor => {
-                let Some(window) = self.panel.as_mut().map(|panel| {
-                    panel.is_busy = true;
-                    panel.window
-                }) else {
-                    return;
-                };
-                let color = shell::pick_color(window, self.config.text("coat"));
-                if let Some(color) = color {
-                    self.set("coat", json!(color));
+                if let Some(panel) = &mut self.panel {
+                    let current = self.config.text("coat");
+                    panel.is_busy = shell::ask_color(self.main, panel.window, current);
                 }
             }
         }
         self.paint_panel(false);
     }
 
-    fn tray_menu(&mut self) {
-        let (is_shown, is_quiet) = (self.config.is_on("shown"), self.config.is_on("quiet"));
-        let chosen = self.tray.as_ref().and_then(|tray| {
-            tray.menu(&[
-                (self.texts.get("win.open"), false),
-                (self.texts.get("panel.show"), is_shown),
-                (self.texts.get("panel.quiet"), is_quiet),
-                (self.texts.get("win.quit"), false),
-            ])
-        });
-        match chosen {
-            Some(0) => self.toggle_panel(false),
-            Some(1) => self.toggle("shown"),
-            Some(2) => self.toggle("quiet"),
-            Some(3) => self.should_quit = true,
+    /// The colour dialog is over, with a colour or without one.
+    fn take_color(&mut self, color: Option<String>) {
+        if let Some(panel) = &mut self.panel {
+            panel.is_busy = false;
+            panel.show();
+        }
+        if let Some(color) = color {
+            self.set("coat", json!(color));
+        }
+        self.paint_panel(false);
+    }
+
+    fn open_tray_menu(&mut self) {
+        let item = |key: &str, is_on: bool| (self.texts.get(key).to_string(), is_on);
+        let items = vec![
+            item("win.open", false),
+            item("panel.show", self.config.is_on("shown")),
+            item("panel.quiet", self.config.is_on("quiet")),
+            item("win.quit", false),
+        ];
+        if shell::ask_menu(self.main, items) {
+            self.tray_menus += 1;
+        }
+    }
+
+    /// In the order of the menu above.
+    fn choose_in_tray(&mut self, number: usize) {
+        self.tray_menus = self.tray_menus.saturating_sub(1);
+        match number {
+            1 => self.toggle_panel(false),
+            2 => self.toggle("shown"),
+            3 => self.toggle("quiet"),
+            4 => self.should_quit = true,
             _ => {}
         }
     }
@@ -483,15 +533,16 @@ impl App {
     // ── What happens ─────────────────────────────────────────────────────────
 
     fn hand(&mut self, phase: &str, x: f64, y: f64) {
-        if self.pet.is_none() {
+        if phase == "up" && self.change_monitor() {
             return;
         }
-        let scale = self.output.scale;
-        if let Err(error) = self.script.hand(phase, x / scale, y / scale) {
-            crate::log(&format!("hand: {error}"));
-        }
-        if phase != "move" {
-            self.live(false);
+        let Some(pet) = &self.pet else { return };
+        let ((x, y), scale, is_fast) = (pet.on_the_patch(x, y), self.output.scale, pet.is_fast);
+        match self.script.hand(phase, x / scale, y / scale) {
+            // Resting, its next turn may be far away. On the move it will be here in no time.
+            Ok(is_felt) if is_felt && !(is_fast && phase == "move") => self.live(false),
+            Ok(_) => {}
+            Err(error) => crate::log(&format!("hand: {error}")),
         }
     }
 
@@ -502,55 +553,58 @@ impl App {
             Event::Release => self.hand("up", 0.0, 0.0),
             Event::AskMenu => self.toggle_panel(true),
             Event::TrayClick => self.toggle_panel(false),
-            Event::TrayMenu => self.tray_menu(),
+            // It comes twice.
+            Event::TrayKey if self.panel.is_some() => {}
+            Event::TrayKey => self.toggle_panel(false),
+            Event::TrayMenu => self.open_tray_menu(),
+            Event::TrayChoice(number) => self.choose_in_tray(number),
             Event::TrayGone => {
-                if let Some(tray) = &self.tray {
+                if let Some(tray) = &mut self.tray {
                     tray.appear();
                 }
             }
             Event::Hotkey => self.toggle("shown"),
             Event::Screens => self.look_around(),
-            Event::Theme | Event::PanelPaint => self.paint_panel(false),
+            Event::Theme => {
+                if let Some(panel) = &mut self.panel {
+                    panel.dress();
+                }
+                self.paint_panel(false);
+            }
             Event::Resumed => {
                 self.is_away = false;
                 self.tell("away", json!(false));
                 self.look_around();
             }
             Event::Order(order) => self.obey(&order),
-            Event::Media => self.listen(),
+            Event::Media => self.mind_media(),
+            Event::Beat => {
+                crate::trace(|| "beat".into());
+                self.tell("beat", json!(true));
+            }
             Event::Quit => self.should_quit = true,
-            Event::PanelMove(at) => {
-                if let Some(panel) = &mut self.panel {
-                    panel.point(at);
-                }
+            Event::Panel(event) => self.handle_panel(event),
+            Event::Color(color) => self.take_color(color),
+        }
+    }
+
+    fn handle_panel(&mut self, event: PanelEvent) {
+        let Some(panel) = &mut self.panel else { return };
+        let action = match event {
+            PanelEvent::Left => return self.close_panel(),
+            PanelEvent::Key(key) if key == VK_ESCAPE.0 => return self.close_panel(),
+            PanelEvent::Move(at) => return panel.point(at),
+            PanelEvent::Click => panel.click(),
+            PanelEvent::Key(key) => panel.key(key, shell::is_shift_down()),
+            PanelEvent::Wheel(notches) => {
+                panel.wheel(notches);
+                None
             }
-            Event::PanelClick => {
-                if let Some(action) = self.panel.as_mut().and_then(Panel::click) {
-                    self.act(action);
-                }
-            }
-            Event::PanelWheel(notches) => {
-                if let Some(panel) = &mut self.panel {
-                    panel.wheel(notches);
-                }
-                self.paint_panel(false);
-            }
-            Event::PanelKey(key) if key == VK_ESCAPE.0 => self.close_panel(),
-            Event::PanelKey(key) => {
-                let is_shifted = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
-                match self.panel.as_mut().and_then(|panel| panel.key(key, is_shifted)) {
-                    Some(action) => self.act(action),
-                    None => self.paint_panel(false),
-                }
-            }
-            Event::PanelLeft => match &mut self.panel {
-                // The colour dialog has just been over it.
-                Some(panel) if panel.is_busy => {
-                    panel.is_busy = false;
-                    panel.show();
-                }
-                _ => self.close_panel(),
-            },
+            PanelEvent::Paint => None,
+        };
+        match action {
+            Some(action) => self.act(action),
+            None => self.paint_panel(false),
         }
     }
 
@@ -580,12 +634,13 @@ impl App {
                 next = next.min(now + Duration::from_millis((KEYS_MS - beat) as u64 + 5));
             }
         }
-        if let Some((is_due, is_fast)) = self.pet.as_ref().filter(|pet| !pet.is_covered).map(|it| (now >= it.next, it.is_fast)) {
+        if let Some((is_due, is_fast)) =
+            self.pet.as_ref().filter(|pet| !pet.is_covered).map(|it| (now >= it.next, it.is_fast))
+        {
             if is_due {
                 self.live(is_fast);
                 if is_fast {
-                    // Together with the display, so that it moves smoothly.
-                    let _ = unsafe { DwmFlush() };
+                    shell::wait_for_display();
                 }
             }
             next = self.pet.as_ref().map_or(next, |pet| next.min(pet.next));
@@ -600,85 +655,38 @@ impl App {
     }
 }
 
-fn prepare() -> Result<HWND, Box<dyn std::error::Error>> {
-    unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+/// The first time, it puts itself where it starts with Windows. From then on that is up to its switch, and
+/// all there is to do is to keep that copy up to date: this may be a newer version.
+fn mind_startup(config: &mut Config) {
+    let is_first = !config.is_on("is_settled");
+    // It may be the first time only because it has lost its settings, and you had turned it off.
+    let wants = startup::starts_up() || (is_first && !startup::is_turned_off());
+    let is_done = !wants || startup::start_up(true);
+    if is_first && is_done {
+        config.set("is_settled", json!(true));
     }
-    shell::register()?;
-    Ok(shell::main_window()?)
 }
 
-pub fn run(order: &str) -> Outcome {
-    let main = prepare()?;
+/// `turn` is the one of whoever is starting.
+pub fn run(order: &str, turn: Option<Turn>) -> Outcome {
+    let main = shell::prepare()?;
+    // From now on the next one finds it.
+    drop(turn);
     let mut app = App::new(Config::load(), main)?;
     shell::claim_hotkey(main);
     app.paint_icon();
-    if !app.config.is_on("is_settled") {
-        // The first time. From then on it is up to the switch in the menu.
-        shell::start_up(true);
-        app.config.set("is_settled", json!(true));
-    } else if shell::starts_up() {
-        // It may be a newer version.
-        shell::start_up(true);
-    }
-    let (media, window) = (app.media.clone(), main.0 as isize);
-    senses::watch_media(move |news| {
+    mind_startup(&mut app.config);
+    let (media, wake) = (app.media.clone(), shell::waker(main, shell::MEDIA_MESSAGE));
+    media::watch(move |news| {
         if let Ok(mut it) = media.lock() {
             *it = news;
         }
-        let _ = unsafe { PostMessageW(Some(HWND(window as _)), shell::MEDIA_MESSAGE, WPARAM(0), LPARAM(0)) };
+        wake();
     });
     app.obey(order);
-    let mut message = MSG::default();
     while !app.should_quit {
-        let rest = app.turn().as_millis().min(1000) as u32;
-        unsafe {
-            MsgWaitForMultipleObjectsEx(None, rest, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-        }
+        let rest = app.turn();
+        shell::sleep(rest);
     }
-    Ok(())
-}
-
-/// Everything it can do, without showing it: every act and trip to its end, and a picture of each tab of
-/// the menu, which is left in `folder`.
-pub fn selftest(folder: &Path) -> Outcome {
-    let main = prepare()?;
-    std::fs::create_dir_all(folder)?;
-    let output = choose_output("", "").ok_or("there is no monitor")?;
-    let mut app = App::new(Config::load(), main)?;
-    for name in all_tricks() {
-        if !app.script.knows(name) {
-            return Err(format!("it does not know how to {name}").into());
-        }
-    }
-    let script = Script::new(app.epoch)?;
-    script.configure(&app.config, &output)?;
-    script.start_pet()?;
-    for name in all_tricks() {
-        script.set("ask", &json!({ "name": name }))?;
-        for _ in 0..20 {
-            script.step(true)?;
-        }
-    }
-    let mut panel = Panel::open(&output, None)?;
-    for (tab, name) in ["play", "look", "habits"].iter().enumerate() {
-        panel.go_to(tab);
-        for part in 0..2 {
-            let monitors = vec![r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
-            let sight = Sight {
-                config: &app.config, texts: &app.texts, script: &app.script, monitors: &monitors, doing: "cook", title: "",
-                starts_up: true,
-            };
-            panel.paint(&sight, true)?;
-            panel.save_picture(&folder.join(format!("{name}{part}.bmp")))?;
-            panel.wheel(-100.0);
-        }
-    }
-    app.should_quit = true;
     Ok(())
 }

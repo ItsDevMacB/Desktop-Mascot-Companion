@@ -115,7 +115,12 @@ layer = {
 
 -- ── What the program calls ───────────────────────────────────────────────────
 
+local Media = require("./lib/media.luau")
+local Pen = require("./lib/pen.luau")
+
 local program = {}
+-- What the hand is holding: see further down.
+local press = nil
 
 program.set = setState
 
@@ -134,6 +139,26 @@ function program.moved()
   setState("outputs", native.nowMs())
 end
 
+-- Leaves everything ready for the script of the pet to start again in another output, right where the
+-- hand has let go of it. (left, top) is its corner as seen from this one, and `ratio` how much larger
+-- the numbers get there.
+function program.carry(newOutput, left, top, ratio)
+  onExit()
+  local last = state.last
+  last.x = math.clamp((last.x - left) * ratio, 0, math.max(0, newOutput.width - Pen.BODY.w * last.unit))
+  last.y = (last.y - top) * ratio
+  last.vx, last.vy, last.ground = (last.vx or 0) * ratio, (last.vy or 0) * ratio, nil
+  output, place, press, watchers = newOutput, nil, nil, {}
+end
+
+-- "music" or "video". What is already known for sure goes first.
+function program.kindOf(it)
+  return it.kind
+    or Media.kindOf({
+      status = "Playing", identity = it.app, title = it.title, artists = { it.artist }, album = it.album, url = it.url,
+    })
+end
+
 -- Lives a little and tells what came out of it.
 function program.step(isFrame)
   if isFrame then
@@ -150,15 +175,16 @@ end
 
 local SLOP = 5
 local STROKES, STROKE_MS, STROKE_MIN = 5, 1800, 6
-local press, rub = nil, { x = 0, way = 0, turns = {} }
+local rub = { x = 0, way = 0, turns = {} }
 
 local function send(event)
   setState("hand", event)
+  return true
 end
 
 local function feel(x, now)
   if math.abs(x - rub.x) < STROKE_MIN then
-    return
+    return false
   end
   local way = if x > rub.x then 1 else -1
   if way ~= rub.way then
@@ -173,13 +199,15 @@ local function feel(x, now)
   rub.x, rub.way = x, way
   if #rub.turns >= STROKES then
     rub.turns = {}
-    send({ phase = "stroke", t = now })
+    return send({ phase = "stroke", t = now })
   end
+  return false
 end
 
+-- Each of these says whether the pet has felt anything.
 function program.down(x, y)
   press = { x = x, y = y, t = native.nowMs(), isDrag = false }
-  send({ phase = "down", t = press.t })
+  return send({ phase = "down", t = press.t })
 end
 
 function program.move(x, y)
@@ -188,18 +216,19 @@ function program.move(x, y)
     return feel(x, now)
   end
   if not press.isDrag and math.max(math.abs(x - press.x), math.abs(y - press.y)) < SLOP then
-    return
+    return false
   end
   press.isDrag = true
-  send({ phase = "drag", x = x, y = y, t = now, fromX = press.x, fromY = press.y, fromT = press.t })
+  return send({ phase = "drag", x = x, y = y, t = now, fromX = press.x, fromY = press.y, fromT = press.t })
 end
 
 function program.up()
-  if press then
-    local wasDrag = press.isDrag
-    press = nil
-    send({ phase = if wasDrag then "up" else "tap", t = native.nowMs() })
+  if not press then
+    return false
   end
+  local wasDrag = press.isDrag
+  press = nil
+  return send({ phase = if wasDrag then "up" else "tap", t = native.nowMs() })
 end
 
 -- ── Drawings for the menu ────────────────────────────────────────────────────
@@ -207,7 +236,6 @@ end
 local Acts = require("./lib/acts.luau")
 local Art = require("./lib/art.luau")
 local Brain = require("./lib/brain.luau")
-local Pen = require("./lib/pen.luau")
 local Wardrobe = require("./lib/wardrobe.luau")
 
 local function cropped(rects, left, top, width, height)

@@ -1,3 +1,8 @@
 # One file that runs on any Windows 11, with no runtime to install.
 [target.'cfg(windows)']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The libraries it needs come from Windows, never from the folder it is in: that may be the one of the
+# downloads, where anybody can leave a file with the name of one.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

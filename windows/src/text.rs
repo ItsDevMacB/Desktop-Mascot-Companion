@@ -11,9 +11,14 @@ impl Texts {
         // The lower bits are the language and the rest, the country.
         let is_spanish = match std::env::var("DESK_BUDDY_LANG") {
             Ok(language) => language == "es",
+            // SAFETY: it only gives a number.
             Err(_) => (unsafe { GetUserDefaultUILanguage() } & 0x3FF) == SPANISH,
         };
-        Self::parse(if is_spanish { include_str!("../text/es.json") } else { include_str!("../text/en.json") })
+        Self::parse(if is_spanish {
+            include_str!("../text/es.json")
+        } else {
+            include_str!("../text/en.json")
+        })
     }
 
     fn parse(text: &str) -> Self {

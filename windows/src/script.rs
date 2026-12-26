@@ -2,26 +2,31 @@
 //! is the same code here and in Noctalia.
 
 use crate::config::{Config, Place};
+use crate::media::Playing;
 use crate::screen::Output;
 use mlua::serde::SerializeOptions;
 use mlua::{Buffer, Function, Lua, LuaSerdeExt, MultiValue, Result, Table, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 
 macro_rules! library {
     ($($name:literal),*) => { &[$(($name, include_str!(concat!("../../desk-buddy/lib/", $name, ".luau")))),*] };
 }
 
 const LIBRARY: &[(&str, &str)] = library!(
-    "acts", "art", "body", "brain", "floor", "hand", "jobs", "moods", "moves", "pen", "senses", "settings", "stunts",
-    "tag", "trips", "wardrobe", "ways"
+    "acts", "art", "body", "brain", "floor", "hand", "jobs", "media", "moods", "moves", "pen",
+    "senses", "settings", "stunts", "tag", "trips", "wardrobe", "ways"
 );
 const PRELUDE: &str = include_str!("prelude.luau");
 const PET: &str = include_str!("../../desk-buddy/pet.luau");
 
 /// A drawing: 12 bytes per rectangle, as packed in prelude.luau.
 pub type Drawing = Vec<u8>;
+
+/// Without a picture the menu is still good for something, but it has to be known.
+fn or_log<T>(what: &str, told: Result<T>) -> Option<T> {
+    told.inspect_err(|error| crate::log(&format!("{what}: {error}"))).ok()
+}
 
 pub struct Step {
     pub interval: f64,
@@ -40,25 +45,37 @@ pub struct Script {
 }
 
 impl Script {
-    pub fn new(epoch: Instant) -> Result<Self> {
+    /// `now` is its clock, in milliseconds.
+    pub fn new(now: impl Fn() -> f64 + 'static) -> Result<Self> {
         let lua = Lua::new();
         let place = Rc::new(RefCell::new(None));
         let native = lua.create_table()?;
-        native.set("nowMs", lua.create_function(move |_, ()| Ok(epoch.elapsed().as_secs_f64() * 1000.0 + 1e6))?)?;
-        native.set("log", lua.create_function(|_, text: String| {
-            crate::log(&text);
-            Ok(())
-        })?)?;
-        native.set("load", lua.create_function(|lua, name: String| {
-            let found = LIBRARY.iter().find(|(known, _)| *known == name);
-            let (_, source) = found.ok_or_else(|| mlua::Error::runtime(format!("no module {name}")))?;
-            lua.load(*source).set_name(format!("={name}")).into_function()
-        })?)?;
+        // Far from zero: to the scripts, that is a long time ago.
+        native.set("nowMs", lua.create_function(move |_, ()| Ok(now() + 1e6))?)?;
+        native.set(
+            "log",
+            lua.create_function(|_, text: String| {
+                crate::log(&text);
+                Ok(())
+            })?,
+        )?;
+        native.set(
+            "load",
+            lua.create_function(|lua, name: String| {
+                let found = LIBRARY.iter().find(|(known, _)| *known == name);
+                let (_, source) =
+                    found.ok_or_else(|| mlua::Error::runtime(format!("no module {name}")))?;
+                lua.load(*source).set_name(format!("={name}")).into_function()
+            })?,
+        )?;
         let kept = place.clone();
-        native.set("remember", lua.create_function(move |_, (x, y): (f64, Option<f64>)| {
-            *kept.borrow_mut() = Some(Place { x, y });
-            Ok(())
-        })?)?;
+        native.set(
+            "remember",
+            lua.create_function(move |_, (x, y): (f64, Option<f64>)| {
+                *kept.borrow_mut() = Some(Place { x, y });
+                Ok(())
+            })?,
+        )?;
         let program = lua.load(PRELUDE).set_name("=prelude").call(native)?;
         Ok(Self { lua, program, place })
     }
@@ -69,16 +86,23 @@ impl Script {
 
     /// Nothing in JSON is nothing in Luau, and not a thing of its own.
     fn value(&self, value: &serde_json::Value) -> Result<Value> {
-        self.lua.to_value_with(value, SerializeOptions::new().serialize_unit_to_null(false).serialize_none_to_null(false))
+        self.lua.to_value_with(
+            value,
+            SerializeOptions::new().serialize_unit_to_null(false).serialize_none_to_null(false),
+        )
     }
 
-    pub fn configure(&self, config: &Config, output: &Output) -> Result<()> {
+    fn output(&self, output: &Output) -> Result<Table> {
         let table = self.lua.create_table()?;
         table.set("name", output.name.as_str())?;
         table.set("width", output.width)?;
         table.set("height", output.height)?;
         table.set("scaleFactor", output.scale)?;
         table.set("taskbar", output.taskbar)?;
+        Ok(table)
+    }
+
+    pub fn configure(&self, config: &Config, output: &Output) -> Result<()> {
         let place = match config.place() {
             Some(place) => {
                 let spot = self.lua.create_table()?;
@@ -88,7 +112,8 @@ impl Script {
             }
             None => Value::Nil,
         };
-        self.call("configure", (self.value(config.values())?, table, place)).map(drop)
+        self.call("configure", (self.value(config.values())?, self.output(output)?, place))
+            .map(drop)
     }
 
     /// Brings the pet to life. Whatever it should know has to be set before.
@@ -96,20 +121,49 @@ impl Script {
         self.lua.load(PET).set_name("=pet").exec()
     }
 
-    pub fn reconfigured(&self) -> Result<()> {
+    /// Other settings for the pet, which is out.
+    pub fn reconfigure(&self, config: &Config, output: &Output) -> Result<()> {
+        self.configure(config, output)?;
         self.call("reconfigured", ()).map(drop)
     }
 
-    pub fn moved(&self) -> Result<()> {
-        self.call("moved", ()).map(drop)
+    /// Another screen for the pet, which is out, or something of the same one that is not as it was.
+    pub fn move_to(&self, config: &Config, output: &Output) -> Result<()> {
+        self.configure(config, output)?;
+        // Before anything else: only the first one to look around notices that it is not the same, and this
+        // is the one that plans again what it was up to.
+        self.call("moved", ())?;
+        self.call("reconfigured", ()).map(drop)
+    }
+
+    /// Takes the pet, as it is, from one monitor to another. There it falls from the same spot.
+    pub fn carry(&self, from: &Output, to: &Output) -> Result<()> {
+        let far = |here: i32, there: i32| (there - here) as f64 / from.scale;
+        let (left, top) =
+            (far(from.bounds.left, to.bounds.left), far(from.bounds.top, to.bounds.top));
+        self.call("carry", (self.output(to)?, left, top, from.scale / to.scale))?;
+        self.start_pet()
+    }
+
+    /// Whether that is music or a video.
+    pub fn kind_of(&self, it: &Playing) -> Result<String> {
+        let table = self.lua.create_table()?;
+        table.set("app", it.app.as_str())?;
+        table.set("title", it.title.as_str())?;
+        table.set("artist", it.artist.as_str())?;
+        table.set("album", it.album.as_str())?;
+        table.set("url", it.url.as_str())?;
+        table.set("kind", it.kind)?;
+        self.program.get::<Function>("kindOf")?.call(table)
     }
 
     pub fn set(&self, key: &str, value: &serde_json::Value) -> Result<()> {
         self.call("set", (key, self.value(value)?)).map(drop)
     }
 
-    pub fn hand(&self, phase: &str, x: f64, y: f64) -> Result<()> {
-        self.call(phase, (x, y)).map(drop)
+    /// What the pointer does over it, with `phase` "down", "move" or "up". Says whether it has felt it.
+    pub fn hand(&self, phase: &str, x: f64, y: f64) -> Result<bool> {
+        self.program.get::<Function>(phase)?.call((x, y))
     }
 
     pub fn step(&self, is_frame: bool) -> Result<Step> {
@@ -132,23 +186,37 @@ impl Script {
         self.place.borrow_mut().take()
     }
 
-    pub fn act(&self, name: &str, frame: Option<u32>, unit: f64, width: i32, height: i32) -> Option<Drawing> {
-        let drawn: Result<Option<Buffer>> =
-            self.program.get::<Function>("act").and_then(|act| act.call((name, frame, unit, width, height)));
-        drawn.ok().flatten().map(|bytes| bytes.to_vec())
+    pub fn act(
+        &self,
+        name: &str,
+        frame: Option<u32>,
+        unit: f64,
+        width: i32,
+        height: i32,
+    ) -> Option<Drawing> {
+        let drawn: Result<Option<Buffer>> = self
+            .program
+            .get::<Function>("act")
+            .and_then(|act| act.call((name, frame, unit, width, height)));
+        or_log(name, drawn).flatten().map(|bytes| bytes.to_vec())
     }
 
     pub fn portrait(&self, kind: &str, name: &str, unit: f64) -> Option<(Drawing, i32, i32)> {
-        let drawn: Result<(Buffer, f64, f64)> =
-            self.program.get::<Function>("portrait").and_then(|portrait| portrait.call((kind, name, unit)));
-        drawn.ok().map(|(bytes, w, h)| (bytes.to_vec(), w.round() as i32, h.round() as i32))
+        let drawn: Result<(Buffer, f64, f64)> = self
+            .program
+            .get::<Function>("portrait")
+            .and_then(|portrait| portrait.call((kind, name, unit)));
+        let (bytes, w, h) = or_log(name, drawn)?;
+        Some((bytes.to_vec(), w.round() as i32, h.round() as i32))
     }
 
     pub fn names(&self) -> (Vec<String>, Vec<String>) {
-        self.program.get::<Function>("names").and_then(|names| names.call(())).unwrap_or_default()
+        let names = self.program.get::<Function>("names").and_then(|names| names.call(()));
+        or_log("wardrobe", names).unwrap_or_default()
     }
 
     pub fn knows(&self, name: &str) -> bool {
-        self.program.get::<Function>("isKnown").and_then(|known| known.call(name)).unwrap_or(false)
+        let known = self.program.get::<Function>("isKnown").and_then(|known| known.call(name));
+        or_log(name, known).unwrap_or_default()
     }
 }
