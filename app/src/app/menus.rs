@@ -13,7 +13,7 @@ impl App {
         if self.panel.is_some() || self.panel_closed.is_some_and(|at| at.elapsed() < JUST_NOW) {
             return self.close_panel();
         }
-        let anchor = self.pet.as_ref().filter(|_| is_beside).map(|pet| pet.body);
+        let anchor = self.pet.as_ref().filter(|_| is_beside).map(|pet| pet.body());
         match Panel::open(&self.output, anchor) {
             Ok(panel) => {
                 self.panel = Some(panel);

@@ -2,7 +2,7 @@
 
 use super::screen::{new_window, Picture};
 use super::shell::{self, Main, Role};
-use crate::geometry::Rect;
+use crate::geometry::{Output, Rect};
 use windows::core::{Result, BOOL};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::*;
@@ -16,7 +16,7 @@ pub struct Flyout {
 
 impl Flyout {
     /// There, but not to be seen until it is shown.
-    pub fn open(area: Rect) -> Result<Self> {
+    pub fn open(_on: &Output, area: Rect) -> Result<Self> {
         let picture = Picture::new(area.width(), area.height())?;
         let window = new_window(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST)?;
         let flyout = Self { window, picture };

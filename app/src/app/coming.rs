@@ -41,7 +41,7 @@ impl App {
                 return;
             }
         };
-        pet.follow(&step, &self.output, Instant::now());
+        pet.follow(&step, Instant::now());
         if self.doing != step.doing {
             crate::trace(|| {
                 format!("doing {} at {:.0}, {:.0}", step.doing, step.grip.0, step.grip.1)

@@ -25,3 +25,6 @@ pub fn install(file: &Path) -> Fallible {
     Command::new(file).raw_arg(QUIETLY).spawn()?;
     Ok(())
 }
+
+/// The new one never came. The installer has already left everything as it was.
+pub fn take_back() {}

@@ -32,6 +32,10 @@ const TRIPS: &[&str] = &[
 ];
 const COATS: &[&str] =
     &["#d97757", "#5b9bd5", "#5fb89a", "#9d84e0", "#e0a83e", "#de7f9f", "#8089a0"];
+/// The ones of the grid that opens where the system has no dialog for colours: how strong and how light
+/// each row is, and how many hues there are in it. The last column has the greys.
+const TONES: &[(f32, f32)] = &[(0.65, 0.78), (0.60, 0.65), (0.55, 0.52), (0.55, 0.38)];
+const HUES: usize = 11;
 const SIZES: &[&str] = &["small", "medium", "large", "huge"];
 const PACES: &[&str] = &["minimal", "low", "medium", "high"];
 #[rustfmt::skip]
@@ -92,6 +96,17 @@ pub enum Card {
         version: String,
         notes: Vec<String>,
     },
+}
+
+/// A colour as 0xRRGGBB. The hue goes from 0 to 1, all the way around.
+fn hsl(hue: f32, strength: f32, light: f32) -> u32 {
+    let reach = strength * light.min(1.0 - light);
+    let part = |shift: f32| {
+        let at = (shift + hue * 12.0) % 12.0;
+        let it = light - reach * (at - 3.0).min(9.0 - at).clamp(-1.0, 1.0);
+        (it * 255.0).round() as u32
+    };
+    part(0.0) << 16 | part(8.0) << 8 | part(4.0)
 }
 
 fn set(key: &str, value: impl Into<Value>) -> Action {
@@ -430,11 +445,15 @@ impl Page<'_> {
         }
     }
 
-    pub fn look(&mut self, thumbs: &mut Thumbs) {
+    /// With `shows_colors`, there is a grid with many more of them.
+    pub fn look(&mut self, thumbs: &mut Thumbs, shows_colors: bool) {
         self.heading("settings.size.label");
         self.named_choice("size", SIZES);
         self.heading("settings.coat.label");
         self.coats();
+        if shows_colors {
+            self.colors();
+        }
         let (hats, glasses) = self.sight.script.names();
         self.wardrobe("hat", &hats, thumbs);
         self.wardrobe("glasses", &glasses, thumbs);
@@ -452,6 +471,21 @@ impl Page<'_> {
         if let Some(last) = areas.last() {
             self.tile(*last, !COATS.contains(&current.as_str()), Action::PickColor);
             self.on.icon(Icon::Palette, *last, self.theme.faint);
+        }
+    }
+
+    fn colors(&mut self) {
+        let current = self.sight.config.text("coat").to_lowercase();
+        let columns = HUES + 1;
+        for (strength, light) in TONES {
+            let areas = self.grid(columns, columns, 22.0);
+            for (column, area) in areas.into_iter().enumerate() {
+                let strength = if column < HUES { *strength } else { 0.0 };
+                let rgb = hsl(column as f32 / HUES as f32, strength, *light);
+                let name = format!("#{rgb:06x}");
+                self.tile(area, current == name, set("coat", name));
+                self.on.fill(grown(area, -4.0), 3.0, color(rgb));
+            }
         }
     }
 
@@ -541,6 +575,14 @@ impl Page<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn makes_colours_out_of_their_hue() {
+        assert_eq!(hsl(0.0, 1.0, 0.5), 0xFF0000);
+        assert_eq!(hsl(1.0 / 3.0, 1.0, 0.5), 0x00FF00);
+        assert_eq!(hsl(2.0 / 3.0, 1.0, 0.5), 0x0000FF);
+        assert_eq!(hsl(0.4, 0.0, 0.5), 0x808080);
+    }
 
     #[test]
     fn any_seed_gives_a_trick() {

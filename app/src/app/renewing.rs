@@ -186,6 +186,9 @@ impl App {
 
     /// It did not work out: this one goes on, and it can be tried again.
     fn fall_back(&mut self) {
+        if self.renewal.given.is_some() {
+            platform::take_back();
+        }
         self.updates.give_back();
         self.renewal = Renewal { note: "update.failed", ..Renewal::default() };
         self.config.set("news", json!(""));

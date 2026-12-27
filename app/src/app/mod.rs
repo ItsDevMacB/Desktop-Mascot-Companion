@@ -126,8 +126,8 @@ impl App {
             return;
         }
         let Some(pet) = &self.pet else { return };
-        let ((x, y), scale, is_fast) = (pet.on_the_patch(x, y), self.output.scale, pet.is_fast);
-        match self.script.hand(phase, x / scale, y / scale) {
+        let ((x, y), is_fast) = (pet.on_the_body(x, y), pet.is_fast);
+        match self.script.hand(phase, x, y) {
             // Resting, its next turn may be far away. On the move it will be here in no time.
             Ok(is_felt) if is_felt && !(is_fast && phase == "move") => self.live(false),
             Ok(_) => {}

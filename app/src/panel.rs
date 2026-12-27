@@ -19,6 +19,8 @@ pub struct Panel {
     flyout: Flyout,
     /// Something of its own is open over it, so losing the focus does not close it.
     pub is_busy: bool,
+    /// The grid of colours is open.
+    shows_colors: bool,
     brushes: Brushes,
     theme: Theme,
     scale: f32,
@@ -63,8 +65,9 @@ impl Panel {
         let (x, y) = corner(work, (width, height), margin, anchor);
         let area = Rect { left: x, top: y, right: x + width, bottom: y + height };
         let mut panel = Self {
-            flyout: Flyout::open(area)?,
+            flyout: Flyout::open(output, area)?,
             is_busy: false,
+            shows_colors: false,
             brushes: Brushes::new()?,
             theme: Theme::new(platform::look()),
             scale,
@@ -93,9 +96,11 @@ impl Panel {
         self.flyout.show();
     }
 
-    /// Opens the colour dialog over it, and does not go away meanwhile.
+    /// Opens the colour dialog over it, and does not go away meanwhile. Where there is none, it opens a grid of
+    /// its own, or closes it.
     pub fn ask_color(&mut self, main: Main, current: &str) {
         self.is_busy = self.flyout.ask_color(main, current);
+        self.shows_colors = !self.is_busy && !self.shows_colors;
     }
 
     // ── Painting ─────────────────────────────────────────────────────────────
@@ -141,7 +146,7 @@ impl Panel {
         page.news();
         match self.tab {
             0 => page.play(&mut self.thumbs),
-            1 => page.look(&mut self.thumbs),
+            1 => page.look(&mut self.thumbs, self.shows_colors),
             _ => page.habits(),
         }
         let room = page.view.bottom - top;

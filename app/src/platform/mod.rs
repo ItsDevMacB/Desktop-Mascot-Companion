@@ -9,7 +9,8 @@
 //!   more or time is up, and waiting for the display to be done with the picture before.
 //! - `waker(main, Wake)`: what another thread calls to leave a piece of news in the queue.
 //! - `outputs()`, `choose_output(names)`, `output_at_hand()`: monitors.
-//! - `Layer`: a picture loose on the screen. A solid one cannot be seen, and is what you grab.
+//! - `way(from, to)`, `ratio(from, to)`: from a place on a monitor to the same one, as another one sees it.
+//! - `Puppet`: the pet on the screen: its picture, and the patch over its body, which is what you grab.
 //! - `Picture`, `Flyout`, `Brushes`: the menu: its pixels, its window, and what paints on it.
 //! - `Tray`: the icon by the clock, with its menu. Some systems have none.
 //! - `notify(main, notice)`, `open(page)`: something said where the system says things, and a page in the
@@ -20,11 +21,16 @@
 //! - `fetch(address, take)`, `download_folder()`, `parcel()`, `install(file)`: new versions: gets something
 //!   from the Internet piece by piece, where to leave it, what the file of this system is called in
 //!   latest.json, if it is up to this program to bring it, and putting it in the place of this one.
+//! - `take_back()`: the new version never came: leaves everything as it was.
 //! - `running()`, `pass_on()`, `takes_over()`, `Turn`, `starts_up()`, `start_up()`, `keep_up()`,
 //!   `is_turned_off()`: starting, one at a time.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod win;
+#[cfg(target_os = "linux")]
+pub use linux::*;
 #[cfg(windows)]
 pub use win::*;
 

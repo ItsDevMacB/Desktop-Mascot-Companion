@@ -4,6 +4,7 @@
 use crate::config::{Config, Place};
 use crate::drawing::Drawing;
 use crate::geometry::Output;
+use crate::platform;
 use crate::playing::Playing;
 use mlua::serde::SerializeOptions;
 use mlua::{Buffer, Function, Lua, LuaSerdeExt, MultiValue, Result, Table, Value};
@@ -146,10 +147,8 @@ impl Script {
 
     /// Takes the pet, as it is, from one monitor to another. There it falls from the same spot.
     pub fn carry(&self, from: &Output, to: &Output) -> Result<()> {
-        let far = |here: i32, there: i32| (there - here) as f64 / from.scale;
-        let (left, top) =
-            (far(from.bounds.left, to.bounds.left), far(from.bounds.top, to.bounds.top));
-        self.call("carry", (self.output(to)?, left, top, from.scale / to.scale))?;
+        let (left, top) = platform::way(from, to);
+        self.call("carry", (self.output(to)?, left, top, platform::ratio(from, to)))?;
         self.start_pet()
     }
 

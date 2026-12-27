@@ -88,11 +88,12 @@ impl App {
     }
 
     pub(super) fn mind_fullscreen(&mut self) {
-        let is_covered = self.is_covered();
+        let (is_covered, is_above_all) = (self.is_covered(), self.config.is_on("above_fullscreen"));
         // Not over its own menus.
         let may_rise = self.panel.is_none() && self.tray_menus == 0;
         let Some(pet) = &mut self.pet else { return };
         pet.cover(is_covered);
+        pet.rise(is_above_all);
         if !is_covered && may_rise && self.ticks % 5 == 0 {
             pet.raise();
         }

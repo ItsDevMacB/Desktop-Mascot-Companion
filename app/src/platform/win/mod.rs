@@ -17,13 +17,13 @@ mod startup;
 pub use ears::Ears;
 pub use flyout::Flyout;
 pub use folders::{language, log_folder, now, settings_folder};
-pub use install::{download_folder, install, parcel};
+pub use install::{download_folder, install, parcel, take_back};
 pub use media::watch as watch_media;
 pub use net::fetch;
 pub use others::Cover;
 pub use paint::{look, Brushes};
 pub use processes::is_open;
-pub use screen::{choose_output, output_at_hand, outputs, Layer};
+pub use screen::{choose_output, output_at_hand, outputs, ratio, way, Puppet};
 pub use senses::{battery, has_keys, idle, listen_to_keys, take_keys, Processor};
 pub use shell::{
     claim_hotkey, next_event, notify, open, pass_on, prepare, running, sleep, wait_for_display,

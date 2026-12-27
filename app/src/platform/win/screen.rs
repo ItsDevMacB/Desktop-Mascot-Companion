@@ -4,6 +4,7 @@
 use super::shell::{self, Role};
 use crate::drawing::{Canvas, Drawing};
 use crate::geometry::{Output, Rect, Spot};
+use crate::Fallible;
 use windows::core::{w, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
@@ -152,7 +153,85 @@ impl Drop for Picture {
 
 // ── The windows of the pet ───────────────────────────────────────────────────
 
-pub struct Layer {
+/// The pet on the screen: its picture, and an invisible patch over its body, which is what you grab.
+pub struct Puppet {
+    output: Output,
+    picture: Layer,
+    patch: Layer,
+    /// Where its body is.
+    body: Rect,
+}
+
+impl Puppet {
+    /// For a monitor, with a picture and a patch of so many pixels at 100 %.
+    pub fn new(output: &Output, picture: (f64, f64), patch: (f64, f64)) -> Fallible<Self> {
+        let whole = |side: f64| (side * output.scale).round() as i32;
+        Ok(Self {
+            output: output.clone(),
+            patch: Layer::new(whole(patch.0), whole(patch.1), true)?,
+            picture: Layer::new(whole(picture.0), whole(picture.1), false)?,
+            body: Rect::default(),
+        })
+    }
+
+    pub fn paint(&mut self, drawing: &Drawing) {
+        self.picture.paint(drawing);
+    }
+
+    /// Where both go, in pixels at 100 % from the corner of its monitor. Only while you hold it is it seen
+    /// on the others as well.
+    pub fn place(&mut self, picture: (f64, f64), patch: (f64, f64), is_held: bool) {
+        let (scale, bounds) = (self.output.scale, self.output.bounds);
+        let place = |(x, y): (f64, f64)| {
+            let to = |at: f64, origin: i32| (at * scale).round() as i32 + origin;
+            (to(x, bounds.left), to(y, bounds.top))
+        };
+        let within = (!is_held).then_some(bounds);
+        let ((x, y), (left, top)) = (place(picture), place(patch));
+        self.picture.place(x, y, within);
+        self.patch.place(left, top, within);
+        let (width, height) = self.patch.size();
+        self.body = Rect { left, top, right: left + width, bottom: top + height };
+    }
+
+    pub fn show(&mut self, is_shown: bool) {
+        self.picture.show(is_shown);
+        self.patch.show(is_shown);
+    }
+
+    /// Here it is over everything, and `Cover` says when it has to make way.
+    pub fn rise(&mut self, _is_above_all: bool) {}
+
+    /// Above everything again: other windows that are always on top end up over it.
+    pub fn raise(&mut self) {
+        self.picture.raise();
+        self.patch.raise();
+    }
+
+    /// From the corner of the part of the patch that is on the monitor, in its pixels, to the corner of all
+    /// of it, in pixels at 100 %.
+    pub fn on_the_patch(&self, x: f64, y: f64) -> (f64, f64) {
+        let (left, top) = self.patch.skipped();
+        ((x + left as f64) / self.output.scale, (y + top as f64) / self.output.scale)
+    }
+
+    pub fn body(&self) -> Rect {
+        self.body
+    }
+}
+
+/// Where the corner of a monitor is from the corner of another one, in pixels at 100 % of the latter.
+pub fn way(from: &Output, to: &Output) -> (f64, f64) {
+    let far = |here: i32, there: i32| (there - here) as f64 / from.scale;
+    (far(from.bounds.left, to.bounds.left), far(from.bounds.top, to.bounds.top))
+}
+
+/// How much larger the numbers of a monitor are, at 100 %, than those of another one for the same place.
+pub fn ratio(from: &Output, to: &Output) -> f64 {
+    from.scale / to.scale
+}
+
+struct Layer {
     window: HWND,
     picture: Picture,
     /// Nothing after painting: Windows has not got the new picture yet.

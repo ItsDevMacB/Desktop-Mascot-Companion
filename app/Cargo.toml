@@ -3,15 +3,32 @@ name = "desk-buddy"
 version = "1.2.0"
 edition = "2021"
 license = "MIT"
-description = "Desk Buddy for Windows 11: a pixel pet loose on your screen"
+description = "Desk Buddy: a pixel pet loose on your screen, on Windows 11 and on Linux"
 
 [dependencies]
 mlua = { version = "0.12", features = ["luau", "vendored", "serde"] }
 serde_json = "1"
 sha2 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
+libc = "0.2"
+rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "process", "time"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.3", default-features = false, features = ["rustls-no-provider"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[target.'cfg(target_os = "linux")'.dependencies.x11rb]
+version = "0.14"
+default-features = false
+features = ["cursor", "randr", "render", "resource_manager", "screensaver", "shape", "xfixes", "xinput"]
+
+[target.'cfg(windows)'.dependencies]
 windows-future = "0.3"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
   "Foundation_Collections",
