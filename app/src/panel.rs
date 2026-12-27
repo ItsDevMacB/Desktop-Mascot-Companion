@@ -138,6 +138,7 @@ impl Panel {
         let top = page.view.top + 4.0;
         (page.is_scrolled, page.y) = (true, top - self.scroll);
         self.brushes.clip(&page.view);
+        page.news();
         match self.tab {
             0 => page.play(&mut self.thumbs),
             1 => page.look(&mut self.thumbs),

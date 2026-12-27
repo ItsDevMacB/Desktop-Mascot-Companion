@@ -7,7 +7,7 @@ use crate::geometry::Output;
 use crate::playing::Playing;
 use mlua::serde::SerializeOptions;
 use mlua::{Buffer, Function, Lua, LuaSerdeExt, MultiValue, Result, Table, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 macro_rules! library {
@@ -40,6 +40,7 @@ pub struct Script {
     lua: Lua,
     program: Table,
     place: Rc<RefCell<Option<Place>>>,
+    wants_menu: Rc<Cell<bool>>,
 }
 
 impl Script {
@@ -74,8 +75,17 @@ impl Script {
                 Ok(())
             })?,
         )?;
+        let wants_menu = Rc::new(Cell::new(false));
+        let asked = wants_menu.clone();
+        native.set(
+            "openMenu",
+            lua.create_function(move |_, ()| {
+                asked.set(true);
+                Ok(())
+            })?,
+        )?;
         let program = lua.load(PRELUDE).set_name("=prelude").call(native)?;
-        Ok(Self { lua, program, place })
+        Ok(Self { lua, program, place, wants_menu })
     }
 
     fn call(&self, name: &str, args: impl mlua::IntoLuaMulti) -> Result<MultiValue> {
@@ -182,6 +192,11 @@ impl Script {
     /// Where it was left, if it has settled somewhere since the last time this was asked.
     pub fn new_place(&self) -> Option<Place> {
         self.place.borrow_mut().take()
+    }
+
+    /// Whether you have touched the present that it was holding: what is in it is in the menu.
+    pub fn wants_menu(&self) -> bool {
+        self.wants_menu.take()
     }
 
     pub fn act(

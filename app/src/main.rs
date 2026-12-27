@@ -16,11 +16,13 @@ mod panel;
 mod pet;
 mod platform;
 mod playing;
+mod release;
 mod rhythm;
 mod script;
 mod selftest;
 mod text;
 mod theme;
+mod updates;
 
 use journal::{log, trace};
 use std::path::Path;
@@ -31,14 +33,19 @@ type Fallible<T = ()> = Result<T, Box<dyn std::error::Error>>;
 fn main() {
     journal::mind_panics();
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let order = words.join(" ");
+    let order = app::order_in(&words);
     let turn = platform::Turn::wait();
     let outcome = match (words.first().map(String::as_str), platform::running()) {
         (Some("selftest"), _) => selftest::run(Path::new(words.get(1).map_or(".", String::as_str))),
-        // One is enough: a second one only passes on what it was told, unless it is a newer version.
-        (_, Some(other)) if !platform::takes_over(other) => platform::pass_on(other, &order)
-            .then_some(())
-            .ok_or_else(|| "the one that is running does not answer".into()),
+        // One is enough: a second one only passes on what it was told, unless it is a newer version. Told
+        // nothing, it is you opening it again: there it is, with its menu.
+        (_, Some(other)) if !platform::takes_over(other) => {
+            let order = if order.is_empty() { "open" } else { &order };
+            platform::pass_on(other, order)
+                .then_some(())
+                .ok_or_else(|| "the one that is running does not answer".into())
+        }
+        (Some("configure"), _) => app::configure(&words[1..]),
         _ => app::run(&order, turn),
     };
     if let Err(error) = outcome {

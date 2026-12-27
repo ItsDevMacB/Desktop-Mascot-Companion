@@ -63,6 +63,9 @@ end
 -- ── noctalia, layer ──────────────────────────────────────────────────────────
 
 local function setState(key, value)
+  if key == "wants" then
+    return native.openMenu()
+  end
   state[key] = value
   for _, fn in watchers[key] or {} do
     fn(value)

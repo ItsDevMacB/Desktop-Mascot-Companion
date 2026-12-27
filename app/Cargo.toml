@@ -8,6 +8,7 @@ description = "Desk Buddy for Windows 11: a pixel pet loose on your screen"
 [dependencies]
 mlua = { version = "0.12", features = ["luau", "vendored", "serde"] }
 serde_json = "1"
+sha2 = "0.10"
 windows-future = "0.3"
 
 [dependencies.windows]
@@ -26,6 +27,7 @@ features = [
   "Win32_Media_Audio",
   "Win32_Media_KernelStreaming",
   "Win32_Media_Multimedia",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

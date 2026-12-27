@@ -34,8 +34,11 @@ const COATS: &[&str] =
     &["#d97757", "#5b9bd5", "#5fb89a", "#9d84e0", "#e0a83e", "#de7f9f", "#8089a0"];
 const SIZES: &[&str] = &["small", "medium", "large", "huge"];
 const PACES: &[&str] = &["minimal", "low", "medium", "high"];
-const SWITCHES: &[&str] =
-    &["roams", "walls", "falls", "follow_claude", "captions", "watch_typing", "above_fullscreen"];
+#[rustfmt::skip]
+const SWITCHES: &[&str] = &[
+    "roams", "walls", "falls", "follow_claude", "follow_chat", "captions", "watch_typing",
+    "above_fullscreen",
+];
 /// How many minutes without you until it falls asleep.
 const NAPS: &[i64] = &[1, 5, 15, 30];
 /// Their names and their icons.
@@ -66,6 +69,29 @@ pub enum Action {
     Set(String, Value),
     PickColor,
     Startup(bool),
+    /// One of those of the command line.
+    Order(&'static str),
+}
+
+/// What the card at the top has to say about versions.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Card {
+    Nothing,
+    /// There is a new one.
+    Offer {
+        version: String,
+        notes: Vec<String>,
+    },
+    /// How much of it is here, from 0 to 1.
+    Bringing {
+        version: String,
+        done: f64,
+    },
+    /// This one is new, and you have not seen what it brings.
+    Fresh {
+        version: String,
+        notes: Vec<String>,
+    },
 }
 
 fn set(key: &str, value: impl Into<Value>) -> Action {
@@ -101,6 +127,9 @@ pub struct Sight<'a> {
     pub doing: &'a str,
     pub title: &'a str,
     pub starts_up: bool,
+    pub card: Card,
+    /// The key of what the button that looks for new versions says.
+    pub update_note: &'a str,
 }
 
 /// One painting of the menu: where the next thing goes, and what has been put so far.
@@ -300,6 +329,70 @@ impl Page<'_> {
         }
     }
 
+    // ── New versions ─────────────────────────────────────────────────────────
+
+    /// What there is to say about versions, over whatever the tab has.
+    pub fn news(&mut self) {
+        match self.sight.card.clone() {
+            Card::Nothing => {}
+            Card::Offer { version, notes } => {
+                let buttons = [("update.now", "update"), ("update.page", "page")];
+                self.news_card("update.offer", &version, &notes, &buttons);
+            }
+            Card::Fresh { version, notes } => {
+                let buttons = [("update.seen", "seen"), ("update.page", "page")];
+                self.news_card("update.fresh", &version, &notes, &buttons);
+            }
+            Card::Bringing { version, done } => self.progress(&version, done as f32),
+        }
+    }
+
+    /// The box of the card, with its title. Says where it goes on.
+    fn news_box(&mut self, title: &str, version: &str, height: f32) -> Area {
+        let area = self.row(height);
+        let (on, theme) = (self.on, self.theme);
+        on.fill(area, 6.0, theme.card);
+        on.outline(area, 6.0, theme.accent, 2.0);
+        let title = self.tr(title).replace("{version}", version);
+        let line = rect(area.left + 14.0, area.top + 10.0, area.right - area.left - 28.0, 20.0);
+        on.write(Font::Strong, &title, line, theme.text);
+        Area { top: line.bottom + 4.0, bottom: area.bottom - 12.0, ..line }
+    }
+
+    fn news_card(
+        &mut self,
+        title: &str,
+        version: &str,
+        notes: &[String],
+        buttons: &[(&str, &'static str); 2],
+    ) {
+        const LINE_H: f32 = 18.0;
+        let height = 34.0 + notes.len() as f32 * LINE_H + 8.0 + BUTTON_H + 12.0;
+        let inside = self.news_box(title, version, height);
+        for (i, note) in notes.iter().enumerate() {
+            let top = inside.top + i as f32 * LINE_H;
+            let line = rect(inside.left, top, inside.right - inside.left, LINE_H);
+            self.on.write(Font::Small, &format!("· {note}"), line, self.theme.faint);
+        }
+        let width = (inside.right - inside.left - GAP) / 2.0;
+        for (i, (key, order)) in buttons.iter().enumerate() {
+            let left = inside.left + i as f32 * (width + GAP);
+            let area = rect(left, inside.bottom - BUTTON_H, width, BUTTON_H);
+            self.button(area, &self.tr(key), i == 0, Action::Order(order));
+        }
+    }
+
+    fn progress(&mut self, version: &str, done: f32) {
+        let inside = self.news_box("update.bringing", version, 78.0);
+        let width = inside.right - inside.left;
+        let about = rect(inside.left, inside.top, width, 18.0);
+        self.on.write(Font::Small, &self.tr("update.patience"), about, self.theme.faint);
+        let bar = rect(inside.left, inside.bottom - 6.0, width, 6.0);
+        self.on.fill(bar, 3.0, self.theme.line);
+        let full = rect(bar.left, bar.top, (width * done.clamp(0.0, 1.0)).max(6.0), 6.0);
+        self.on.fill(full, 3.0, self.theme.accent);
+    }
+
     // ── Tabs ─────────────────────────────────────────────────────────────────
 
     pub fn play(&mut self, thumbs: &mut Thumbs) {
@@ -400,6 +493,19 @@ impl Page<'_> {
         self.y += 8.0;
         let starts_up = self.sight.starts_up;
         self.switch(&self.tr("win.startup"), "", starts_up, Action::Startup(!starts_up));
+        self.versions();
+    }
+
+    /// Which one this is, and whether there is a newer one.
+    fn versions(&mut self) {
+        let heading = self.tr("update.heading").replace("{version}", env!("CARGO_PKG_VERSION"));
+        self.heading(&heading);
+        let is_on = self.sight.config.is_on("check_updates");
+        let title = self.tr("settings.check_updates.label");
+        let about = self.tr("settings.check_updates.description");
+        self.switch(&title, &about, is_on, set("check_updates", !is_on));
+        let area = self.row(BUTTON_H);
+        self.button(area, &self.tr(self.sight.update_note), false, Action::Order("look"));
     }
 
     /// Which one it lives on, if there is more than one.

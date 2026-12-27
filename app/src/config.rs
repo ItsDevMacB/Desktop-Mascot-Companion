@@ -26,6 +26,13 @@ fn defaults() -> Map<String, Value> {
         "shown": true, "quiet": false, "place": null, "is_settled": false,
         // The monitor it was taken to by hand, which counts when you have not chosen any.
         "home": "",
+        "follow_chat": true, "check_updates": true,
+        // The one that ran the last time, and what is new in this one until you have seen it.
+        "version": "", "news": "",
+        // The new version that you have been told about, and when.
+        "told_version": "", "told_at": 0,
+        // How many times it has said that it is still there when you hide it.
+        "hints": 0,
     }) else {
         unreachable!()
     };
@@ -128,6 +135,22 @@ impl Config {
         place["x"].as_f64().map(|x| Place { x, y: place["y"].as_f64() })
     }
 
+    /// A change as it is written in the command line, "size=large", if there is such a setting and it fits.
+    pub fn change_in(&self, word: &str) -> Option<(String, Value)> {
+        let (key, text) = word.split_once('=')?;
+        let value = match self.values.get(key)? {
+            Value::Bool(_) => match text {
+                "on" | "true" => json!(true),
+                "off" | "false" => json!(false),
+                _ => return None,
+            },
+            Value::Number(_) => json!(text.parse::<i64>().ok()?),
+            Value::String(_) => json!(text),
+            _ => return None,
+        };
+        Some((key.into(), value))
+    }
+
     /// Changes something and saves it. Says whether it was any different.
     pub fn set(&mut self, key: &str, value: Value) -> bool {
         if self.values[key] == value {
@@ -160,6 +183,18 @@ mod tests {
         assert_eq!(values["pace"], "medium");
         assert!(!values.contains_key("nonsense"));
         assert_eq!(values["place"]["x"], 5);
+    }
+
+    #[test]
+    fn reads_a_change_from_the_command_line() {
+        let config = Config::with(json!({}));
+        let change = |word| config.change_in(word).map(|(_, value)| value);
+        assert_eq!(change("coat=#5b9bd5"), Some(json!("#5b9bd5")));
+        assert_eq!(change("walls=on"), Some(json!(true)));
+        assert_eq!(change("sleep_after=15"), Some(json!(15)));
+        for odd in ["walls=perhaps", "sleep_after=soon", "nonsense=1", "place=3", "coat"] {
+            assert_eq!(change(odd), None, "{odd}");
+        }
     }
 
     #[test]

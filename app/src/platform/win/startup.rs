@@ -1,9 +1,10 @@
 //! Starting: with Windows, one at a time, and in the place of an older version.
 
 use super::others::{process_of, program_of};
-use std::path::{Path, PathBuf};
+use super::wide;
+use std::path::Path;
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO,
 };
@@ -22,15 +23,7 @@ const RUN_NAME: PCWSTR = w!("DeskBuddy");
 
 /// Whether it does: it has asked for it, and you have not turned it off outside of here.
 pub fn starts_up() -> bool {
-    has_asked() && !is_turned_off()
-}
-
-/// Whether it has asked for it, whatever you have said about it outside of here.
-fn has_asked() -> bool {
-    let kind = RRF_RT_REG_SZ;
-    // SAFETY: it only asks whether it is there: there is nothing to write on.
-    let asked = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, kind, None, None, None) };
-    asked.is_ok()
+    line().is_some() && !is_turned_off()
 }
 
 /// Whether you have turned it off in the Task Manager or in the settings of Windows.
@@ -45,59 +38,48 @@ pub fn is_turned_off() -> bool {
     known.is_ok() && mark[0] & 1 == 1
 }
 
-fn is_same_file(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+/// The line that Windows runs, which starts this very program.
+fn own_line() -> std::io::Result<String> {
+    Ok(format!("\"{}\" start", std::env::current_exe()?.display()))
 }
 
-/// A copy of the program in a place of its own, %LOCALAPPDATA%\DeskBuddy, so that it still starts with
-/// Windows after the download is moved or deleted.
-fn settle() -> std::io::Result<PathBuf> {
-    let current = std::env::current_exe()?;
-    let home = std::env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?;
-    let folder = Path::new(&home).join("DeskBuddy");
-    let own = folder.join("desk-buddy.exe");
-    std::fs::create_dir_all(&folder)?;
-    if is_same_file(&current, &own) {
-        return Ok(own);
-    }
-    if is_outdated(version_of(&own), own_version()) {
-        return Ok(own);
-    }
-    let program = std::fs::read(current)?;
-    if std::fs::read(&own).is_ok_and(|before| before == program) {
-        return Ok(own);
-    }
-    // A new file, as an installer would, and not a copy, which would keep the "downloaded from the
-    // Internet" that Windows asks about: it would ask at every start what you have answered already.
-    // Aside first, so that a power cut does not leave half a program.
-    let aside = own.with_extension("new");
-    std::fs::write(&aside, program)?;
-    std::fs::rename(aside, &own)?;
-    Ok(own)
+/// The line that Windows has.
+fn line() -> Option<String> {
+    let (mut text, mut size) = ([0u16; 1024], 2048);
+    let (kind, room) = (RRF_RT_REG_SZ, Some(text.as_mut_ptr() as _));
+    // SAFETY: `size` is the room there is in `text`, in bytes.
+    let found = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, kind, None, room, Some(&mut size))
+    };
+    // With the zero that it ends in.
+    let length = (size as usize / 2).saturating_sub(1).min(text.len());
+    found.is_ok().then(|| String::from_utf16_lossy(&text[..length]))
 }
 
-/// The path of that copy, up to date.
-fn settled() -> Option<PathBuf> {
-    let own = settle();
-    if let Err(error) = &own {
-        crate::log(&format!("starting up with Windows could not be set: {error}"));
-    }
-    own.ok()
+/// The program of a line like those.
+fn program_in(line: &str) -> Option<&Path> {
+    line.strip_prefix('"')?.split_once('"').map(|(program, _)| Path::new(program))
 }
 
-/// Keeps the copy up to date and changes nothing else. Turned off outside of here, it can be turned on there
-/// as well, and it should not be an old one that comes back. Says whether it could.
-pub fn keep_up() -> bool {
-    !has_asked() || settled().is_some()
+/// If what Windows starts is no longer there, it was this one before being moved.
+pub fn keep_up() {
+    let is_lost = line().is_some_and(|line| program_in(&line).is_none_or(|it| !it.exists()));
+    if is_lost && !is_turned_off() {
+        start_up(true);
+    }
 }
 
 /// Starts with Windows, as part of the session of the user. Not as a service: those live in a session
 /// with no screen, where nobody would see it. Says whether it could.
 pub fn start_up(is_on: bool) -> bool {
-    let own = if is_on { settled() } else { Some(PathBuf::new()) };
-    let Some(own) = own else { return false };
-    let line = format!("\"{}\" start", own.display());
-    let text: Vec<u16> = line.encode_utf16().chain([0]).collect();
+    let line = match own_line() {
+        Ok(line) => line,
+        Err(error) => {
+            crate::log(&format!("it does not know where it is: {error}"));
+            return false;
+        }
+    };
+    let text = wide(&line);
     let (value, size) = (Some(text.as_ptr() as _), (text.len() * 2) as u32);
     // SAFETY: `text` is that long and outlives the calls.
     let done = unsafe {
@@ -109,10 +91,12 @@ pub fn start_up(is_on: bool) -> bool {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, RUN_NAME)
         }
     };
-    if done.is_err() {
+    // Turned off, it is fine that there was nothing to delete.
+    let is_done = done.is_ok() || (!is_on && done == ERROR_FILE_NOT_FOUND);
+    if !is_done {
         crate::log(&format!("starting up with Windows could not be changed: {done:?}"));
     }
-    done.is_ok()
+    is_done
 }
 
 // ── One at a time ────────────────────────────────────────────────────────────
@@ -179,11 +163,6 @@ fn version_of(program: &Path) -> Option<Version> {
     Some([(high >> 16) as u16, high as u16, (low >> 16) as u16, low as u16])
 }
 
-/// An older one, opened by mistake, does not take the place of a newer one.
-fn is_outdated(there: Option<Version>, own: Version) -> bool {
-    there.is_some_and(|there| there > own)
-}
-
 /// If the one that is running, to which that window belongs, is an older version, sends it away and says
 /// that its place is free. Otherwise you would open the new one and keep seeing the old one.
 pub fn takes_over(window: HWND) -> bool {
@@ -217,20 +196,10 @@ mod tests {
     }
 
     #[test]
-    fn an_older_one_does_not_take_the_place_of_a_newer_one() {
-        assert!(is_outdated(Some([1, 3, 0, 0]), [1, 2, 0, 0]));
-        assert!(
-            !is_outdated(Some([1, 2, 0, 0]), [1, 2, 0, 0]),
-            "another build of the same one does"
-        );
-        assert!(!is_outdated(None, [1, 2, 0, 0]), "the first time");
-    }
-
-    #[test]
-    fn a_file_is_the_same_as_itself_and_not_as_another() {
-        let own = std::env::current_exe().expect("it has a path");
-        assert!(is_same_file(&own, &own));
-        assert!(!is_same_file(&own, Path::new("nothing.exe")));
+    fn finds_the_program_in_the_line_that_windows_runs() {
+        let line = own_line().unwrap();
+        assert_eq!(program_in(&line), std::env::current_exe().ok().as_deref());
+        assert_eq!(program_in("desk-buddy.exe start"), None);
         assert_eq!(version_of(Path::new("nothing.exe")), None);
     }
 }

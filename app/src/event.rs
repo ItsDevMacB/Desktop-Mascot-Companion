@@ -12,8 +12,8 @@ pub enum Event {
     TrayKey,
     /// Where it was asked for: by the pointer or, with the keyboard, by the icon.
     TrayMenu(i32, i32),
-    /// The one that was chosen in the menu of the icon, from one on, or zero.
-    TrayChoice(usize),
+    /// The order of the one that was chosen in the menu of the icon, if any.
+    TrayChoice(Option<&'static str>),
     TrayGone,
     Hotkey,
     Screens,
@@ -22,10 +22,29 @@ pub enum Event {
     Order(String),
     Media,
     Beat,
+    /// An errand of updates.rs has something to say.
+    Update,
     Panel(PanelEvent),
     /// The one that was chosen in the dialog, as "#rrggbb", if any.
     Color(Option<String>),
     Quit,
+}
+
+/// One line of the menu of the icon.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TrayItem {
+    pub order: &'static str,
+    pub text: String,
+    pub is_on: bool,
+}
+
+/// Something to say where the system says things. Each platform shows it its own way.
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+    /// What it offers: an order, as in the command line, and what its button says. A click anywhere else
+    /// opens the menu.
+    pub offers: Vec<(&'static str, String)>,
 }
 
 pub enum PanelEvent {

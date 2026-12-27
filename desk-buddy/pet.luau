@@ -506,6 +506,10 @@ local function onHand(event)
     isPressed = false
     local now = noctalia.nowMs()
     if isFree(f, now) then
+      if brain.scene().name == "gift" then
+        -- What is in the present is in the panel.
+        noctalia.state.set("wants", { name = "panel", t = now })
+      end
       brain.tap(f, context(now))
       tick()
     end

@@ -4,7 +4,7 @@ use super::others::process_of;
 use super::screen::{icon, new_window, CLASS};
 use super::senses;
 use crate::drawing::Drawing;
-use crate::event::{Event, Key, PanelEvent};
+use crate::event::{Event, Key, Notice, PanelEvent, TrayItem};
 use crate::platform::Wake;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -42,6 +42,7 @@ const MEDIA_MESSAGE: u32 = WM_APP + 2;
 const BEAT_MESSAGE: u32 = WM_APP + 3;
 const CHOICE_MESSAGE: u32 = WM_APP + 4;
 const COLOR_MESSAGE: u32 = WM_APP + 5;
+const UPDATE_MESSAGE: u32 = WM_APP + 6;
 /// Goes along with a colour, to tell black from nothing.
 const IS_CHOSEN: usize = 1 << 24;
 const ORDER_MARK: usize = 0xDE5C;
@@ -51,6 +52,8 @@ const HOTKEY: i32 = 1;
 thread_local! {
     static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(VecDeque::new()) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    /// The orders of the menu of the icon that is open, from top to bottom.
+    static CHOICES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn next_event() -> Option<Event> {
@@ -105,11 +108,19 @@ fn main_message(message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
                 let (x, y) = point(LPARAM(w.0 as isize));
                 tell(Event::TrayMenu(x, y))
             }
+            // A click on something that it has said.
+            NIN_BALLOONUSERCLICK => tell(Event::Order("open".into())),
             _ => LRESULT(0),
         },
         MEDIA_MESSAGE => tell(Event::Media),
         BEAT_MESSAGE => tell(Event::Beat),
-        CHOICE_MESSAGE => tell(Event::TrayChoice(w.0)),
+        UPDATE_MESSAGE => tell(Event::Update),
+        // From one on, or zero if it was none of them.
+        CHOICE_MESSAGE => {
+            let order =
+                CHOICES.with_borrow(|them| w.0.checked_sub(1).and_then(|i| them.get(i)).copied());
+            tell(Event::TrayChoice(order))
+        }
         COLOR_MESSAGE => {
             let color = (w.0 & IS_CHOSEN != 0).then(|| format!("#{:06x}", w.0 & 0xFF_FFFF));
             tell(Event::Color(color))
@@ -294,6 +305,7 @@ pub fn waker(main: Main, wake: Wake) -> impl Fn() + Send + 'static {
     let message = match wake {
         Wake::Media => MEDIA_MESSAGE,
         Wake::Beat => BEAT_MESSAGE,
+        Wake::Update => UPDATE_MESSAGE,
     };
     move || post(window, message, 0)
 }
@@ -339,6 +351,36 @@ pub struct Tray {
     icon: HICON,
     tip: String,
     is_there: bool,
+    items: Vec<TrayItem>,
+}
+
+/// Says something by the icon.
+pub fn notify(window: Main, notice: &Notice) -> Result<()> {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_USER | NIIF_RESPECT_QUIET_TIME,
+        ..Default::default()
+    };
+    copy_into(&mut data.szInfoTitle, &notice.title);
+    copy_into(&mut data.szInfo, &notice.body);
+    // SAFETY: the window is ours, and Windows copies the rest.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }.ok()
+}
+
+/// Opens a page in the browser of the user.
+pub fn open(address: &str) {
+    let address = HSTRING::from(address);
+    // SAFETY: the texts outlive the call.
+    let how = unsafe {
+        ShellExecuteW(None, w!("open"), &address, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    // Anything up to there is an error.
+    if how.0 as usize <= 32 {
+        crate::log(&format!("the page does not open: {}", how.0 as usize));
+    }
 }
 
 fn copy_into(target: &mut [u16], text: &str) {
@@ -358,7 +400,8 @@ impl Tray {
     /// `drawing` is `side` pixels wide and tall.
     pub fn new(window: Main, drawing: &Drawing, tip: &str) -> Result<Self> {
         let icon = icon(drawing, Self::side())?;
-        let mut tray = Self { window, icon, tip: tip.into(), is_there: false };
+        let (tip, items) = (tip.into(), Vec::new());
+        let mut tray = Self { window, icon, tip, is_there: false, items };
         tray.appear();
         Ok(tray)
     }
@@ -410,9 +453,15 @@ impl Tray {
         Ok(())
     }
 
-    /// Opens its menu there. `items` are texts with a mark. The one that is chosen comes as an event, or
-    /// none. Says whether it has opened.
-    pub fn ask(&self, at: (i32, i32), items: Vec<(String, bool)>) -> bool {
+    /// What there will be in its menu.
+    pub fn offer(&mut self, items: Vec<TrayItem>) {
+        self.items = items;
+    }
+
+    /// Opens its menu there. The one that is chosen comes as an event, or none. Says whether it has opened.
+    pub fn ask(&self, at: (i32, i32)) -> bool {
+        CHOICES.with_borrow_mut(|them| *them = self.items.iter().map(|it| it.order).collect());
+        let items: Vec<_> = self.items.iter().map(|it| (it.text.clone(), it.is_on)).collect();
         aside(self.window, CHOICE_MESSAGE, move || {
             show_menu(at, &items).unwrap_or_else(|error| {
                 crate::log(&format!("the menu of the icon does not open: {error}"));

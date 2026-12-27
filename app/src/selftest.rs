@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::geometry::Output;
-use crate::page::{acts, trips, Sight, TABS};
+use crate::page::{acts, trips, Card, Sight, TABS};
 use crate::panel::Panel;
 use crate::pet::STANDING;
 use crate::platform::{choose_output, prepare};
@@ -113,7 +113,7 @@ pub fn run(folder: &Path) -> Fallible {
     let (config, texts) = (calm(json!({})), Texts::load());
     let pet = Rehearsal::new(&config, &output)?;
     let monitors = [output.name.clone(), format!("{}2", output.name)];
-    let sight = Sight {
+    let mut sight = Sight {
         config: &config,
         texts: &texts,
         script: &pet.script,
@@ -121,6 +121,8 @@ pub fn run(folder: &Path) -> Fallible {
         doing: "cook",
         title: "",
         starts_up: true,
+        card: Card::Nothing,
+        update_note: "update.look",
     };
     let mut panel = Panel::open(&output, None)?;
     for (tab, (name, _)) in TABS.iter().enumerate() {
@@ -131,7 +133,26 @@ pub fn run(folder: &Path) -> Fallible {
             panel.wheel(-100.0);
         }
     }
+    for (name, card, doing) in cards() {
+        panel.go_to(0);
+        (sight.card, sight.doing) = (card, doing);
+        for _ in 0..20 {
+            panel.paint(&sight, true)?;
+        }
+        panel.save_picture(&folder.join(format!("{name}.bmp")))?;
+    }
     Ok(())
+}
+
+/// Everything that the menu may say about versions, with what the pet does meanwhile.
+fn cards() -> [(&'static str, Card, &'static str); 3] {
+    let version = || "9.8.7".to_string();
+    let notes = || vec!["It notices the Claude chat".into(), "It runs on any Linux".into()];
+    [
+        ("offer", Card::Offer { version: version(), notes: notes() }, "gift"),
+        ("bringing", Card::Bringing { version: version(), done: 0.6 }, "unwrap"),
+        ("fresh", Card::Fresh { version: version(), notes: notes() }, "reveal"),
+    ]
 }
 
 #[cfg(test)]
