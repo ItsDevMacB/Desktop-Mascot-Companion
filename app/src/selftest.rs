@@ -106,9 +106,16 @@ fn rehearse(output: &Output) -> Fallible {
 
 /// Rehearses, and leaves in `folder` a picture of the two ends of each tab of the menu.
 pub fn run(folder: &Path) -> Fallible {
-    prepare()?;
     std::fs::create_dir_all(folder)?;
-    let output = choose_output(&[]).ok_or("there is no monitor")?;
+    // It can do without a screen, as long as the menu can be painted.
+    let output = match prepare() {
+        Ok(_) => choose_output(&[]),
+        Err(error) => {
+            crate::log(&format!("rehearsing without a screen: {error}"));
+            None
+        }
+    };
+    let output = output.unwrap_or_else(Output::pretended);
     rehearse(&output)?;
     let (config, texts) = (calm(json!({})), Texts::load());
     let pet = Rehearsal::new(&config, &output)?;

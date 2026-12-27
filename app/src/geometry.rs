@@ -19,7 +19,8 @@ impl Rect {
     }
 }
 
-/// A monitor. Sizes are in pixels at 100 %; `bounds` and `work` are the real ones.
+/// A monitor. Sizes are in pixels at 100 %; `bounds` and `work` have the real ones. Their corner is where it
+/// is among the others, in the units of each system: only the platform knows what to make of it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Output {
     pub name: String,
@@ -32,7 +33,18 @@ pub struct Output {
     pub work: Rect,
 }
 
+impl Output {
+    /// One to rehearse on, where there is no screen at all.
+    pub fn pretended() -> Self {
+        let bounds = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let name = "pretended".into();
+        let (width, height, scale, taskbar) = (1920.0, 1080.0, 1.0, 0.0);
+        Self { name, width, height, scale, taskbar, bounds, work: bounds }
+    }
+}
+
 /// Where a window is, and which part of its picture is in it.
+#[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spot {
     pub x: i32,
@@ -43,6 +55,7 @@ pub struct Spot {
     pub skipped: (i32, i32),
 }
 
+#[cfg(windows)]
 impl Spot {
     /// With its corner at (x, y). Whatever falls out of `within` is not in it.
     pub fn new(x: i32, y: i32, (width, height): (i32, i32), within: Option<Rect>) -> Self {
@@ -67,7 +80,7 @@ impl Spot {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
