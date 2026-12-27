@@ -4,6 +4,7 @@ local Art = require("./lib/art")
 local Body = require("./lib/body")
 local Brain = require("./lib/brain")
 local Floor = require("./lib/floor")
+local Gifts = require("./lib/gifts")
 local Hand = require("./lib/hand")
 local Jobs = require("./lib/jobs")
 local Media = require("./lib/media")
@@ -187,7 +188,7 @@ end
 
 -- ── Drawing ──────────────────────────────────────────────────────────────────
 
-for _, group in { Acts, Moods, Jobs } do
+for _, group in { Acts, Moods, Jobs, Gifts } do
   for name, act in group do
     if type(act) == "table" and act.draw then
       test("draws every frame of " .. name, function()
@@ -805,6 +806,7 @@ test("the beat locks to the hits it hears", function()
   assert(math.abs(phase - 1) < 0.02, "one hit is " .. phase .. " beats")
 end)
 test("what needs you comes first", function()
+  eq(Senses.moodFor({ isUpdating = true, agent = "waiting", isTyping = true }), "unwrap")
   eq(Senses.moodFor({ agent = "waiting", isTyping = true, media = "video" }), "sign")
   eq(Senses.moodFor({ isTyping = true, media = "music" }), "typing")
   eq(Senses.moodFor({ media = "music", isHot = true }), "dance")
@@ -881,6 +883,10 @@ test("the tag can write every word it is given, inside the sheet", function()
     for _, verb in Jobs[name].verbs do table.insert(words, verb) end
     table.insert(words, Jobs[name].past .. " FOR 12M 59S")
   end
+  -- What it says of a new version of itself, in English and in Spanish.
+  for _, word in { "NEW VERSION", "UNPACKING 100%", "NOW ON 10.23.45", "HAY REGALO", "ESTRENANDO 100%", "YA SOY LA 10.23.45" } do
+    table.insert(words, word)
+  end
   for _, word in words do
     for i = 1, #word do
       assert(word:sub(i, i) == " " or Tag.widthOf(word:sub(i, i)) > 0 and Tag.knows(word:sub(i, i)), word)
@@ -909,7 +915,7 @@ local function highestHead(act)
 end
 
 test("the tag never covers its face or its hat, whatever it is doing", function()
-  for _, acts in { Acts, Moods, Jobs } do
+  for _, acts in { Acts, Moods, Jobs, Gifts } do
     for name, act in acts do
       if type(act) ~= "table" or not act.draw then
         continue

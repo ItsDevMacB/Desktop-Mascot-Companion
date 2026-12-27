@@ -13,6 +13,7 @@
 -- It answers with a scene { act, since, isFlipped, name } or asks for a trip (see Brain.TRIPS).
 
 local Acts = require("./acts.luau")
+local Gifts = require("./gifts.luau")
 local Jobs = require("./jobs.luau")
 local Moods = require("./moods.luau")
 
@@ -44,7 +45,7 @@ local function shuffled(list)
 end
 
 local function find(name)
-  local act = Acts[name] or Moods[name] or Jobs[name]
+  local act = Acts[name] or Moods[name] or Jobs[name] or Gifts[name]
   return if type(act) == "table" and act.draw then act else nil
 end
 Brain.find = find

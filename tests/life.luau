@@ -429,6 +429,75 @@ test("told to be quiet, it sleeps through everything", function()
   settle(world)
 end)
 
+-- What there is to know of a new version of itself.
+local function tellUpdate(world, state, more)
+  local news = more or {}
+  news.state = state
+  world.tell("update", news)
+end
+
+test("a new version comes down as a present, and it gets into the box to put it on", function()
+  local world = settledWorld()
+  tellUpdate(world, "offer", { tag = "NEW VERSION" })
+  waitFor(world, "gift", 2)
+  settle(world, 30)
+  tellUpdate(world, "updating", { tag = "UNPACKING 0%", progress = 0 })
+  waitFor(world, "unwrap", 2)
+  for i = 1, 40 do
+    tellUpdate(world, "updating", { tag = `UNPACKING {i * 2}%`, progress = i / 50 })
+    world.wait(0.25)
+    eq(world.doing(), "unwrap")
+  end
+end)
+
+test("asleep because you said so, it wakes up to put on a new version, but not for the offer", function()
+  local world = settledWorld()
+  order(world, "quiet", "on")
+  waitFor(world, "sleep", 8)
+  tellUpdate(world, "offer", { tag = "NEW VERSION" })
+  world.wait(5, function()
+    eq(world.doing(), "sleep")
+    return false
+  end)
+  tellUpdate(world, "updating", { tag = "UNPACKING" })
+  waitFor(world, "unwrap", 3)
+  tellUpdate(world, "failed")
+  waitFor(world, "sleep", 8)
+end)
+
+test("a new version that does not arrive makes it sad, and that is all", function()
+  local world = settledWorld()
+  tellUpdate(world, "updating", { tag = "UNPACKING" })
+  waitFor(world, "unwrap", 2)
+  tellUpdate(world, "failed", { tag = "NEXT TIME" })
+  waitFor(world, "gloom", 2)
+  settle(world, 30)
+end)
+
+test("told to put it on in the middle of a trip, it does as soon as it lands", function()
+  local world = settledWorld()
+  order(world, "trick", "balloon")
+  waitFor(world, "ballooning", 3)
+  tellUpdate(world, "updating", { tag = "UNPACKING" })
+  waitFor(world, "unwrap", 60)
+end)
+
+test("with the new version on, it comes out of the box where the old one got in", function()
+  local world = settledWorld()
+  local x, y = bodyAt(world)
+  tellUpdate(world, "updating", { tag = "UNPACKING" })
+  waitFor(world, "unwrap", 2)
+  world.wait(2)
+  local files = world.files
+  reboot(world)
+  assert(world.files == files, "the files are still there")
+  world.state.update = { state = "updated", tag = "NOW ON 9.9.9" }
+  waitFor(world, "reveal", 3)
+  local newX, newY = bodyAt(world)
+  assert(math.abs(newX - x) <= 1 and math.abs(newY - y) <= 1, `from {x}, {y} to {newX}, {newY}`)
+  settle(world, 30)
+end)
+
 test("plugs itself in when the computer is plugged in", function()
   local world = newWorld()
   world.files["/sys/class/power_supply/BAT0"] = ""

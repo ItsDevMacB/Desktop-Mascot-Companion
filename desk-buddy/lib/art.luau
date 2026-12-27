@@ -105,6 +105,9 @@ Art.ZED = { "wwww", "..w.", ".w..", "wwww" }
 Art.CHECK = { ".....v", "....vv", "v..vv.", "vvvv..", ".vv..." }
 Art.STAR = { "..y..", "..y..", "yywyy", "..y..", "..y.." }
 
+Art.BOW = { "yyy....yyy", "y.yy..yy.f", "yy.yyyy.ff", ".yyyyyfff.", "...yyff..." }
+Art.GEAR = { "g.g.g", ".ggg.", "gghgg", ".ggg.", "g.g.g" }
+
 -- What flies out of the laptop: < / > { } =
 Art.GLYPHS = {
   { "..s", ".s.", "s..", ".s.", "..s" },

@@ -401,6 +401,8 @@ local function drawLeap(pen, f, around, pose)
   end)
 end
 
+Acts.drawLeap = drawLeap
+
 Acts.leap = act(#LEAP, 0, function(pen, f, around)
   drawLeap(pen, f, around, { eyes = if f < 11 then "happy" else "open" })
 end)

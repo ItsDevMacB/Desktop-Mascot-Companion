@@ -123,7 +123,9 @@ end
 -- What it feels like doing, or nil to follow its own routine. The order is the priority: what
 -- needs you comes first, then what you are doing, then what the computer is doing.
 function Senses.moodFor(world)
-  if world.agent == "waiting" then
+  if world.isUpdating then
+    return "unwrap"
+  elseif world.agent == "waiting" then
     return "sign"
   elseif world.isTyping then
     return "typing"

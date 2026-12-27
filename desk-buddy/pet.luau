@@ -85,6 +85,9 @@ local feeling = {
   agent = nil, media = nil, isAway = false, isHot = false, isWeak = false, isQuiet = false,
   -- The panel is open: you are looking at it.
   isWatched = false,
+  -- What there is to know of a new version of itself: { state, tag, progress }. The state is "offer",
+  -- "updating", "updated" or "failed", and `tag` what the sign over its head says, in capital letters.
+  update = nil,
 }
 
 local function floorOf(output)
@@ -144,6 +147,7 @@ end
 local function context(now)
   local hour, isLate = hourNow()
   feeling.isTyping = keys.isTyping(now)
+  feeling.isUpdating = feeling.update ~= nil and feeling.update.state == "updating"
   feeling.job = jobAt(now)
   return {
     hour = hour,
@@ -152,7 +156,8 @@ local function context(now)
     left = x / UNIT,
     mood = Senses.moodFor(feeling),
     isWeak = feeling.isWeak,
-    isQuiet = feeling.isQuiet,
+    -- Nobody sleeps while it puts on a new version: you have just asked for it.
+    isQuiet = feeling.isQuiet and not feeling.isUpdating,
     pace = settings.pace,
   }
 end
@@ -174,6 +179,7 @@ local function surroundings(f, now)
   around.look = lookAt(f)
   around.isLate = isLate
   around.wears = settings.wears
+  around.progress = if feeling.update then tonumber(feeling.update.progress) else nil
   if feeling.media == "music" and not feeling.isQuiet then
     around.beat = beat.at(now)
   end
@@ -194,8 +200,15 @@ local function tagFor(scene, f)
     end
     notice = nil
   end
+  if not settings.hasTags then
+    return nil
+  end
+  local news = if scene.act.tagFrom and f - scene.since >= scene.act.tagFrom then feeling.update else nil
+  if news and news.tag then
+    return news.tag, scene.act.top
+  end
   local verbs = scene.act.verbs
-  if not verbs or not settings.hasTags then
+  if not verbs then
     return nil
   end
   local turn = scene.since + (f - scene.since) // VERB_FRAMES
@@ -548,6 +561,23 @@ local function onAgent(agent)
   end
 end
 
+-- The news of a new version. Putting it on is a mood: see context().
+local ON_UPDATE = { offer = "gift", updated = "reveal", failed = "gloom" }
+
+local function onUpdate(news)
+  local before = if feeling.update then feeling.update.state else nil
+  feeling.update = if type(news) == "table" then news else nil
+  local state = if feeling.update then feeling.update.state else nil
+  if state == before or not state then
+    return
+  end
+  if state == "updating" and isFree(math.floor(clock * Acts.FPS), noctalia.nowMs()) then
+    tick()
+  elseif ON_UPDATE[state] and not feeling.isQuiet and not hand and not isLeaving then
+    perform(ON_UPDATE[state])
+  end
+end
+
 -- If the panel is right over it, it comes out to show how it looks.
 local function comeOut()
   if not feeling.isWatched or feeling.isQuiet or not settings.roams then
@@ -590,6 +620,7 @@ follow("editing", "isWatched")
 watch("editing", comeOut)
 feeling.agent = (noctalia.state.get("agent") or {}).state
 watch("agent", onAgent)
+watch("update", onUpdate)
 watch("hand", onHand)
 watch("ask", onAsk)
 watch("shown", onShown)
@@ -675,8 +706,15 @@ function onExit()
   })
 end
 
+-- With a new version on, it comes out of the box where it got into the old one.
 local function enter()
   x = recall()
+  local news = noctalia.state.get("update")
+  if type(news) == "table" and news.state == "updated" and not feeling.isQuiet then
+    feeling.update = news
+    y = world.ground
+    return brain.play({ "reveal" }, 0, context(noctalia.nowMs()))
+  end
   y = -SHEET.h * UNIT
   depart(Trips.entrance(x, world))
 end
