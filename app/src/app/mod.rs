@@ -147,7 +147,8 @@ impl App {
             Event::Move(x, y) => self.hand("move", x, y),
             Event::Release => self.hand("up", 0.0, 0.0),
             Event::AskMenu => self.toggle_panel(true),
-            Event::TrayClick => self.toggle_panel(false),
+            // Only on Windows is the clock always by the corner where the menu opens on its own.
+            Event::TrayClick => self.toggle_panel(!cfg!(windows)),
             // It comes twice.
             Event::TrayKey if self.panel.is_some() => {}
             Event::TrayKey => self.toggle_panel(false),

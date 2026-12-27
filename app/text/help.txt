@@ -1,0 +1,13 @@
+Desk Buddy, a pixel pet loose on your screen. Unofficial, made by a fan.
+
+desk-buddy                  brings it out, or opens its menu if it is already out
+desk-buddy hide|show        sends it away, or brings it back
+desk-buddy toggle           one or the other: good for a shortcut of your desktop
+desk-buddy menu             opens or closes its menu
+desk-buddy quiet [on|off]   it sleeps and minds nothing until you turn it off
+desk-buddy trick NAME       asks for a trick: wave, cook, guitar, rocket...
+desk-buddy agent STATE      working, waiting, done, failed or idle, for other assistants
+desk-buddy update           looks for a newer version, and brings it
+desk-buddy configure KEY=VALUE...
+                            size=large coat=#5b9bd5 pace=high startup=on ...
+desk-buddy quit             closes it

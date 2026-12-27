@@ -2,6 +2,9 @@
 //! compositor, or to X11, to D-Bus and to the sound server by itself, so the program is a single file that
 //! needs nothing else.
 
+/// What the desktop knows it by: the name of its .desktop file, of its icon and of its windows.
+const APP_ID: &str = "io.github.itsdevmacb.DeskBuddy";
+
 mod bus;
 mod chat;
 mod desk;

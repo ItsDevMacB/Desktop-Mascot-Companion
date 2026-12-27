@@ -2,8 +2,7 @@
 
 use crate::config::Config;
 use crate::drawing::Drawing;
-use crate::platform::Brushes;
-use crate::platform::Chat;
+use crate::platform::{Brushes, Chat};
 use crate::script::Script;
 use crate::text::Texts;
 use crate::theme::{color, contains, grown, rect, Area, Font, Icon, Theme};

@@ -30,9 +30,21 @@ use std::path::Path;
 /// Whatever goes wrong ends up in the log, so all it needs is to know how to say it.
 type Fallible<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// What there is to know about it from a terminal, where there is one: on Windows it does not have any.
+fn answer(question: &str) -> Option<String> {
+    match question {
+        "--version" | "-V" => Some(format!("desk-buddy {}", env!("CARGO_PKG_VERSION"))),
+        "--help" | "-h" => Some(include_str!("../text/help.txt").trim_end().into()),
+        _ => None,
+    }
+}
+
 fn main() {
-    journal::mind_panics();
     let words: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(text) = words.first().and_then(|it| answer(it)) {
+        return println!("{text}");
+    }
+    journal::mind_panics();
     let order = app::order_in(&words);
     let turn = platform::Turn::wait();
     let outcome = match (words.first().map(String::as_str), platform::running()) {
@@ -45,6 +57,8 @@ fn main() {
                 .then_some(())
                 .ok_or_else(|| "the one that is running does not answer".into())
         }
+        // There is nobody to say goodbye to.
+        (Some("quit" | "hide"), _) => Ok(()),
         (Some("configure"), _) => app::configure(&words[1..]),
         _ => app::run(&order, turn),
     };
