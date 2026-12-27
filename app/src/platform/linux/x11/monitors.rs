@@ -62,10 +62,8 @@ fn output(name: String, bounds: Rect, scale: f64, area: Option<Rect>) -> Output 
 /// The names and the places of those that are on, or of the whole desktop where nobody tells them apart.
 fn places(link: &Link) -> Fallible<Vec<(String, Rect)>> {
     let conn = &link.conn;
-    let rect = |x: i16, y: i16, width: u16, height: u16| {
-        let (left, top) = (x.into(), y.into());
-        Rect { left, top, right: left + i32::from(width), bottom: top + i32::from(height) }
-    };
+    let all = conn.get_geometry(link.root)?.reply()?;
+    let all = rect(0, 0, all.width, all.height);
     let has_names = conn.extension_information(randr::X11_EXTENSION_NAME)?.is_some()
         && conn
             .randr_query_version(1, 5)?
@@ -75,16 +73,21 @@ fn places(link: &Link) -> Fallible<Vec<(String, Rect)>> {
     if has_names {
         for it in conn.randr_get_monitors(link.root, true)?.reply()?.monitors {
             let name = conn.get_atom_name(it.name)?.reply()?.name;
-            let bounds = rect(it.x, it.y, it.width, it.height);
+            // The one of a virtual screen may say that it is larger than there is.
+            let bounds = meet(all, rect(it.x, it.y, it.width, it.height));
             found.push((String::from_utf8_lossy(&name).into_owned(), bounds));
         }
         found.retain(|(_, bounds)| !is_empty(bounds));
     }
     if found.is_empty() {
-        let all = conn.get_geometry(link.root)?.reply()?;
-        found.push(("screen".into(), rect(0, 0, all.width, all.height)));
+        found.push(("screen".into(), all));
     }
     Ok(found)
+}
+
+fn rect(x: i16, y: i16, width: u16, height: u16) -> Rect {
+    let (left, top) = (x.into(), y.into());
+    Rect { left, top, right: left + i32::from(width), bottom: top + i32::from(height) }
 }
 
 pub(super) fn count(link: &Link) -> Fallible<Vec<Output>> {
