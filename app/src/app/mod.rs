@@ -14,7 +14,7 @@ use crate::page::{any_trick, Action, Sight};
 use crate::panel::Panel;
 use crate::pet::{Pet, HELD, STANDING};
 use crate::platform::{self, choose_output, output_at_hand, outputs};
-use crate::platform::{Cover, Ears, Main, Processor, Tray, Turn, Wake};
+use crate::platform::{Chat, Cover, Ears, Main, Processor, Tray, Turn, Wake};
 use crate::playing::Playing;
 use crate::script::Script;
 use crate::text::Texts;
@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Media = Arc<Mutex<Option<Playing>>>;
+/// Whether Claude is answering in its chat, as claude.rs wants to hear it.
+type ChatNews = Arc<Mutex<Option<bool>>>;
 
 const SECOND: Duration = Duration::from_secs(1);
 /// The presses are told in batches, on the beat of the clock: that way they do not tell when each was.
@@ -53,6 +55,8 @@ struct App {
     ears: Ears,
     processor: Processor,
     claude: Claude,
+    chat: Chat,
+    chat_news: ChatNews,
     agent: (String, Instant),
     updates: Updates,
     renewal: Renewal,
@@ -99,6 +103,8 @@ impl App {
             ears: Ears::default(),
             processor: Processor::default(),
             claude: Claude::new(),
+            chat: Chat::default(),
+            chat_news: ChatNews::default(),
             agent: ("idle".into(), epoch),
             updates: Updates::new(platform::download_folder(), std::sync::Arc::new(bell)),
             renewal: Renewal::default(),
@@ -172,6 +178,7 @@ impl App {
                 self.tell("beat", json!(true));
             }
             Event::Update => self.hear_updates(),
+            Event::Chat => self.hear_chat(),
             Event::Quit => self.should_quit = true,
             Event::Panel(event) => self.handle_panel(event),
             Event::Color(color) => self.take_color(color),

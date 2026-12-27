@@ -17,7 +17,7 @@
 //!   browser of the user. What you answer comes back as an order.
 //! - `look()`, `language()`, `now()`, `settings_folder()`, `log_folder()`: what the system says.
 //! - `idle()`, `listen_to_keys()`, `has_keys()`, `take_keys()`, `battery()`, `Processor`, `Cover`, `Ears`,
-//!   `watch_media()`, `is_open()`: senses.
+//!   `Chat`, `watch_media()`, `is_open()`: senses.
 //! - `fetch(address, take)`, `download_folder()`, `parcel()`, `install(file)`: new versions: gets something
 //!   from the Internet piece by piece, where to leave it, what the file of this system is called in
 //!   latest.json, if it is up to this program to bring it, and putting it in the place of this one.
@@ -41,4 +41,6 @@ pub enum Wake {
     Beat,
     /// An errand of updates.rs has something to say.
     Update,
+    /// The Claude chat has started or finished an answer, or has been opened or closed.
+    Chat,
 }

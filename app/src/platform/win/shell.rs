@@ -43,6 +43,7 @@ const BEAT_MESSAGE: u32 = WM_APP + 3;
 const CHOICE_MESSAGE: u32 = WM_APP + 4;
 const COLOR_MESSAGE: u32 = WM_APP + 5;
 const UPDATE_MESSAGE: u32 = WM_APP + 6;
+const CHAT_MESSAGE: u32 = WM_APP + 7;
 /// Goes along with a colour, to tell black from nothing.
 const IS_CHOSEN: usize = 1 << 24;
 const ORDER_MARK: usize = 0xDE5C;
@@ -115,6 +116,7 @@ fn main_message(message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         MEDIA_MESSAGE => tell(Event::Media),
         BEAT_MESSAGE => tell(Event::Beat),
         UPDATE_MESSAGE => tell(Event::Update),
+        CHAT_MESSAGE => tell(Event::Chat),
         // From one on, or zero if it was none of them.
         CHOICE_MESSAGE => {
             let order =
@@ -306,6 +308,7 @@ pub fn waker(main: Main, wake: Wake) -> impl Fn() + Send + 'static {
         Wake::Media => MEDIA_MESSAGE,
         Wake::Beat => BEAT_MESSAGE,
         Wake::Update => UPDATE_MESSAGE,
+        Wake::Chat => CHAT_MESSAGE,
     };
     move || post(window, message, 0)
 }

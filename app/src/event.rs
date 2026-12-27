@@ -24,6 +24,8 @@ pub enum Event {
     Beat,
     /// An errand of updates.rs has something to say.
     Update,
+    /// The Claude chat has started or finished an answer, or has been opened or closed.
+    Chat,
     Panel(PanelEvent),
     /// The one that was chosen in the dialog, as "#rrggbb", if any.
     Color(Option<String>),

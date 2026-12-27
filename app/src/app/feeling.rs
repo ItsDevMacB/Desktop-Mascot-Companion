@@ -36,6 +36,41 @@ impl App {
         }
     }
 
+    /// In Claude Code or in its chat.
+    fn follows_claude(&self) -> bool {
+        self.config.is_on("follow_claude") || self.config.is_on("follow_chat")
+    }
+
+    fn look_at_claude(&mut self) {
+        if self.follows_claude() {
+            if let Some(news) = self.claude.look(self.config.is_on("follow_claude")) {
+                self.hear_agent(news.state, news.seconds);
+            }
+        }
+    }
+
+    /// It looks at the chat only while it may and is there to be seen.
+    pub(super) fn mind_chat(&mut self) {
+        let wants = self.is_awake() && self.config.is_on("follow_chat");
+        let (news, wake) = (self.chat_news.clone(), platform::waker(self.main, Wake::Chat));
+        self.chat.listen(wants, move |is_answering| {
+            if let Ok(mut it) = news.lock() {
+                *it = is_answering;
+            }
+            wake();
+        });
+        if !wants {
+            self.claude.hear_chat(None);
+        }
+    }
+
+    pub(super) fn hear_chat(&mut self) {
+        let news = self.chat_news.lock().map(|it| *it).unwrap_or_default();
+        crate::trace(|| format!("chat {news:?}"));
+        self.claude.hear_chat(news.filter(|_| self.config.is_on("follow_chat")));
+        self.look_at_claude();
+    }
+
     pub(super) fn feel(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         let limit =
@@ -45,12 +80,10 @@ impl App {
             self.is_away = is_away;
             self.tell("away", json!(is_away));
         }
-        if self.ticks % 2 == 0 && self.config.is_on("follow_claude") {
-            if let Some(news) = self.claude.look() {
-                self.hear_agent(news.state, news.seconds);
-            }
+        if self.ticks % 2 == 0 {
+            self.look_at_claude();
         }
-        let is_followed = self.config.is_on("follow_claude") && self.agent.0 == self.claude.state();
+        let is_followed = self.follows_claude() && self.agent.0 == self.claude.state();
         if self.agent.0 != "idle" && !is_followed && self.agent.1.elapsed() > SILENCE {
             self.hear_agent("idle", None);
         }
@@ -68,6 +101,7 @@ impl App {
         self.mind_fullscreen();
         self.mind_keys();
         self.mind_ears();
+        self.mind_chat();
         self.mind_updates();
         self.offer_tray();
     }

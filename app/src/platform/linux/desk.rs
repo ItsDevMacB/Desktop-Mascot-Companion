@@ -52,6 +52,7 @@ fn bit(wake: Wake) -> u8 {
         Wake::Media => 1,
         Wake::Beat => 2,
         Wake::Update => 4,
+        Wake::Chat => 8,
     }
 }
 
@@ -71,9 +72,12 @@ fn hear_the_bell() {
         let _ = rustix::io::read(bell, &mut [0u8; 8]);
     }
     let news = NEWS.swap(0, Ordering::Acquire);
-    for (wake, event) in
-        [(Wake::Media, Event::Media), (Wake::Beat, Event::Beat), (Wake::Update, Event::Update)]
-    {
+    for (wake, event) in [
+        (Wake::Media, Event::Media),
+        (Wake::Beat, Event::Beat),
+        (Wake::Update, Event::Update),
+        (Wake::Chat, Event::Chat),
+    ] {
         if news & bit(wake) != 0 {
             tell(event);
         }
@@ -85,7 +89,9 @@ pub fn sleep(rest: Duration) {
     let bell = BELL.get().map(|it| it.as_raw_fd());
     let fds: Vec<RawFd> =
         bell.into_iter().chain(notices::fd()).chain(only::fds()).chain(keys::fds()).collect();
-    screen::sleep(rest.min(LONGEST), &fds);
+    // What came while it waited for the display is not going to come again.
+    let has_events = EVENTS.with_borrow(|events| !events.is_empty());
+    screen::sleep(if has_events { Duration::ZERO } else { rest.min(LONGEST) }, &fds);
     hear_the_bell();
     notices::mind();
     only::mind();

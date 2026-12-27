@@ -28,10 +28,13 @@ impl App {
         if key == "coat" {
             self.paint_icon();
         }
-        if key == "follow_claude" && !self.config.is_on(key) && self.claude.state() != "idle" {
+        // If there is still something of the other to follow, it finds it again at once.
+        let is_dropped = key.starts_with("follow_") && !self.config.is_on(key);
+        if is_dropped && self.claude.state() != "idle" {
             self.claude.forget();
             self.hear_agent("idle", None);
         }
+        self.mind_chat();
         self.mind_keys();
     }
 

@@ -17,6 +17,11 @@ impl Picture {
         Self { pixels: vec![0; (width * height) as usize], width, height }
     }
 
+    /// Row by row, 0xAARRGGBB.
+    pub fn pixels(&self) -> &[u32] {
+        &self.pixels
+    }
+
     /// To paint on it by hand.
     pub fn canvas(&mut self) -> Canvas<'_> {
         Canvas { pixels: &mut self.pixels, width: self.width, height: self.height }

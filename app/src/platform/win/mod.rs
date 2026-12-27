@@ -1,5 +1,6 @@
 //! Windows 11, straight over its API: no browser and no toolkit.
 
+mod chat;
 mod ears;
 mod flyout;
 mod folders;
@@ -14,6 +15,7 @@ mod senses;
 mod shell;
 mod startup;
 
+pub use chat::Chat;
 pub use ears::Ears;
 pub use flyout::Flyout;
 pub use folders::{language, log_folder, now, settings_folder};

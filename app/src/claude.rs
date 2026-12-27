@@ -1,5 +1,5 @@
-//! What Claude Code is up to, from the little file that it keeps for every session, whatever terminal it
-//! runs in. Like lib/sessions.luau.
+//! What Claude is up to. Claude Code keeps a little file for every session, whatever terminal it runs in, as
+//! lib/sessions.luau knows as well. The chat keeps none: the platform looks at it.
 
 use crate::platform;
 use serde_json::Value;
@@ -16,9 +16,11 @@ pub struct News {
     pub seconds: Option<u64>,
 }
 
-/// Sums up all the sessions and says when something changes.
+/// Sums up all the sessions, and the chat as one more, and says when something changes.
 pub struct Claude {
     folder: PathBuf,
+    /// Whether it is answering in its chat. Nothing without a chat in sight.
+    chat: Option<bool>,
     current: &'static str,
     since: Instant,
     count: usize,
@@ -48,7 +50,8 @@ impl Claude {
         let home = std::env::var_os("CLAUDE_CONFIG_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"));
-        Self { folder: home.join("sessions"), current: "idle", since: Instant::now(), count: 0 }
+        let (folder, since) = (home.join("sessions"), Instant::now());
+        Self { folder, chat: None, current: "idle", since, count: 0 }
     }
 
     pub fn state(&self) -> &'static str {
@@ -59,8 +62,19 @@ impl Claude {
         (self.current, self.count) = ("idle", 0);
     }
 
+    pub fn hear_chat(&mut self, is_answering: Option<bool>) {
+        self.chat = is_answering;
+    }
+
+    /// Sums up the chat and, if it may, the sessions.
+    pub fn look(&mut self, may_read: bool) -> Option<News> {
+        let mut states = if may_read { self.sessions() } else { Vec::new() };
+        states.extend(self.chat.map(|is_answering| if is_answering { "working" } else { "idle" }));
+        self.sum_up(&states, Instant::now())
+    }
+
     /// Reads only the `<pid>.json` files.
-    pub fn look(&mut self) -> Option<News> {
+    fn sessions(&self) -> Vec<&'static str> {
         let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten();
         let states = files.filter_map(|file| {
             let name = file.file_name().into_string().ok()?;
@@ -69,8 +83,7 @@ impl Claude {
             let (state, start) = read(&std::fs::read_to_string(file.path()).ok()?)?;
             platform::is_open(pid, start.as_deref(), about.modified().ok()?).then_some(state)
         });
-        let states: Vec<_> = states.collect();
-        self.sum_up(&states, Instant::now())
+        states.collect()
     }
 
     fn sum_up(&mut self, states: &[&'static str], now: Instant) -> Option<News> {
@@ -134,6 +147,23 @@ mod tests {
         assert_eq!(claude.sum_up(&["idle"], at(33)).unwrap().state, "idle");
         claude.sum_up(&["working"], at(40));
         assert_eq!(claude.sum_up(&[], at(90)).unwrap().state, "idle", "closed half way");
+    }
+
+    #[test]
+    fn the_chat_counts_as_one_more_session() {
+        let mut claude = Claude::new();
+        claude.hear_chat(Some(false));
+        assert!(claude.look(false).is_none(), "it is only open");
+        claude.hear_chat(Some(true));
+        assert_eq!(claude.look(false).unwrap().state, "working");
+        claude.since -= Duration::from_secs(20);
+        claude.hear_chat(Some(false));
+        assert_eq!(claude.look(false).unwrap().state, "done");
+        claude.hear_chat(Some(true));
+        claude.look(false);
+        claude.since -= Duration::from_secs(20);
+        claude.hear_chat(None);
+        assert_eq!(claude.look(false).unwrap().state, "idle", "closed half way");
     }
 
     #[test]

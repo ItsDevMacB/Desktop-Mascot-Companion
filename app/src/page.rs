@@ -3,6 +3,7 @@
 use crate::config::Config;
 use crate::drawing::Drawing;
 use crate::platform::Brushes;
+use crate::platform::Chat;
 use crate::script::Script;
 use crate::text::Texts;
 use crate::theme::{color, contains, grown, rect, Area, Font, Icon, Theme};
@@ -512,7 +513,8 @@ impl Page<'_> {
         self.heading("settings.pace.label");
         self.named_choice("pace", PACES);
         self.y += 4.0;
-        for key in SWITCHES {
+        let can = |key: &&str| *key != "follow_chat" || Chat::CAN_SEE;
+        for key in SWITCHES.iter().copied().filter(can) {
             let title = self.tr(&format!("settings.{key}.label"));
             let about = self.tr(&format!("settings.{key}.description"));
             let is_on = self.sight.config.is_on(key);

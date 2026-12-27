@@ -163,6 +163,6 @@
  "win.auto": "Automático",
  "win.open": "Abrir menú",
  "win.quit": "Salir",
- "win.startup": "Iniciar con Windows",
+ "win.startup": "Arrancar al iniciar sesión",
  "win.tip": "Desk Buddy"
 }
