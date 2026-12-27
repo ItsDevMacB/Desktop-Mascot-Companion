@@ -2,8 +2,9 @@
 //! is the same code here and in Noctalia.
 
 use crate::config::{Config, Place};
-use crate::media::Playing;
-use crate::screen::Output;
+use crate::drawing::Drawing;
+use crate::geometry::Output;
+use crate::playing::Playing;
 use mlua::serde::SerializeOptions;
 use mlua::{Buffer, Function, Lua, LuaSerdeExt, MultiValue, Result, Table, Value};
 use std::cell::RefCell;
@@ -14,14 +15,11 @@ macro_rules! library {
 }
 
 const LIBRARY: &[(&str, &str)] = library!(
-    "acts", "art", "body", "brain", "floor", "hand", "jobs", "media", "moods", "moves", "pen",
-    "senses", "settings", "stunts", "tag", "trips", "wardrobe", "ways"
+    "acts", "art", "body", "brain", "floor", "gifts", "hand", "jobs", "media", "moods", "moves",
+    "pen", "senses", "settings", "stunts", "tag", "trips", "wardrobe", "ways"
 );
 const PRELUDE: &str = include_str!("prelude.luau");
 const PET: &str = include_str!("../../desk-buddy/pet.luau");
-
-/// A drawing: 12 bytes per rectangle, as packed in prelude.luau.
-pub type Drawing = Vec<u8>;
 
 /// Without a picture the menu is still good for something, but it has to be known.
 fn or_log<T>(what: &str, told: Result<T>) -> Option<T> {

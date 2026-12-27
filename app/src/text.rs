@@ -1,20 +1,15 @@
-//! What it says, in the language of Windows: Spanish or, for any other, English.
+//! What it says, in the language of the system: Spanish or, for any other, English.
 
+use crate::platform;
 use serde_json::{Map, Value};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 pub struct Texts(Map<String, Value>);
 
 impl Texts {
     pub fn load() -> Self {
-        const SPANISH: u16 = 0x0A;
-        // The lower bits are the language and the rest, the country.
-        let is_spanish = match std::env::var("DESK_BUDDY_LANG") {
-            Ok(language) => language == "es",
-            // SAFETY: it only gives a number.
-            Err(_) => (unsafe { GetUserDefaultUILanguage() } & 0x3FF) == SPANISH,
-        };
-        Self::parse(if is_spanish {
+        let chosen = std::env::var("DESK_BUDDY_LANG");
+        let language = chosen.as_deref().unwrap_or_else(|_| platform::language());
+        Self::parse(if language == "es" {
             include_str!("../text/es.json")
         } else {
             include_str!("../text/en.json")

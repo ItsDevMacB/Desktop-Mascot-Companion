@@ -1,20 +1,18 @@
-//! `desk-buddy.exe selftest FOLDER`: everything it can do, without showing it.
+//! `desk-buddy selftest FOLDER`: everything it can do, without showing it.
 
-use crate::app::Outcome;
 use crate::config::Config;
+use crate::geometry::Output;
 use crate::page::{acts, trips, Sight, TABS};
 use crate::panel::Panel;
 use crate::pet::STANDING;
-use crate::screen::{choose_output, Output};
+use crate::platform::{choose_output, prepare};
 use crate::script::{Script, Step};
-use crate::shell;
 use crate::text::Texts;
+use crate::Fallible;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-
-type Told<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// A pet whose clock only moves when it is told to: what takes it a minute is over in no time.
 struct Rehearsal {
@@ -28,7 +26,7 @@ impl Rehearsal {
     const END: f64 = 90.0;
 
     /// One that is standing there, with nothing to do.
-    fn new(config: &Config, output: &Output) -> Told<Self> {
+    fn new(config: &Config, output: &Output) -> Fallible<Self> {
         let clock = Rc::new(Cell::new(0.0));
         let hands = clock.clone();
         let script = Script::new(move || hands.get())?;
@@ -41,7 +39,7 @@ impl Rehearsal {
 
     /// Lets it live until something is so, with as many turns as the program would give it. Nothing if it
     /// takes longer than that.
-    fn live(&self, seconds: f64, is_so: impl Fn(&Step) -> bool) -> Told<Option<Step>> {
+    fn live(&self, seconds: f64, is_so: impl Fn(&Step) -> bool) -> Fallible<Option<Step>> {
         const FRAME_MS: f64 = 16.0;
         let end = self.clock.get() + seconds * 1000.0;
         let mut is_fast = false;
@@ -56,13 +54,13 @@ impl Rehearsal {
         Ok(None)
     }
 
-    fn settle(&self) -> Told<Step> {
+    fn settle(&self) -> Fallible<Step> {
         let step = self.live(Self::END, |step| step.doing == STANDING)?;
         step.ok_or_else(|| "it never stops".into())
     }
 
     /// Asks for a trick and waits until it is at it. Trips go by other names.
-    fn begin(&self, name: &str) -> Outcome {
+    fn begin(&self, name: &str) -> Fallible {
         let is_trip = trips().any(|trip| trip == name);
         self.script.set("ask", &json!({ "name": name }))?;
         let is_at_it = |it: &Step| it.doing == name || (is_trip && it.doing != STANDING);
@@ -79,7 +77,7 @@ fn calm(more: Value) -> Config {
 }
 
 /// Does everything it knows from beginning to end, and draws everything there is in its wardrobe.
-fn rehearse(output: &Output) -> Outcome {
+fn rehearse(output: &Output) -> Fallible {
     let pet = Rehearsal::new(&calm(json!({})), output)?;
     for name in acts().chain(trips()) {
         if !pet.script.knows(name) {
@@ -107,14 +105,14 @@ fn rehearse(output: &Output) -> Outcome {
 }
 
 /// Rehearses, and leaves in `folder` a picture of the two ends of each tab of the menu.
-pub fn run(folder: &Path) -> Outcome {
-    shell::prepare()?;
+pub fn run(folder: &Path) -> Fallible {
+    prepare()?;
     std::fs::create_dir_all(folder)?;
     let output = choose_output(&[]).ok_or("there is no monitor")?;
     rehearse(&output)?;
     let (config, texts) = (calm(json!({})), Texts::load());
     let pet = Rehearsal::new(&config, &output)?;
-    let monitors = [r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
+    let monitors = [output.name.clone(), format!("{}2", output.name)];
     let sight = Sight {
         config: &config,
         texts: &texts,
@@ -139,14 +137,14 @@ pub fn run(folder: &Path) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Foundation::RECT;
+    use crate::geometry::Rect;
 
     const TASKBAR: i32 = 48;
     /// Its body, of medium size.
     const BODY: (f64, f64) = (108.0, 72.0);
 
     fn screen(name: &str, width: i32, height: i32) -> Output {
-        let bounds = RECT { left: 0, top: 0, right: width, bottom: height };
+        let bounds = Rect { left: 0, top: 0, right: width, bottom: height };
         Output {
             name: name.into(),
             width: width as f64,
@@ -154,7 +152,7 @@ mod tests {
             scale: 1.0,
             taskbar: TASKBAR as f64,
             bounds,
-            work: RECT { bottom: height - TASKBAR, ..bounds },
+            work: Rect { bottom: height - TASKBAR, ..bounds },
         }
     }
 

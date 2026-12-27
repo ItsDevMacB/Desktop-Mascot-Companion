@@ -1,6 +1,6 @@
 //! Starting: with Windows, one at a time, and in the place of an older version.
 
-use crate::others::{process_of, program_of};
+use super::others::{process_of, program_of};
 use std::path::{Path, PathBuf};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
@@ -195,7 +195,7 @@ pub fn takes_over(window: HWND) -> bool {
     // SAFETY: the handle is closed after its only use.
     let has_left = unsafe {
         let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, process) else { return false };
-        crate::shell::pass_on(window, "quit");
+        super::shell::pass_on(window, "quit");
         let has_left = WaitForSingleObject(handle, GOODBYE) == WAIT_OBJECT_0;
         let _ = CloseHandle(handle);
         has_left

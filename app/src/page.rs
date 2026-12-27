@@ -1,9 +1,11 @@
 //! What the menu has in it: its three tabs and what they are made of.
 
 use crate::config::Config;
-use crate::paint::{color, contains, grown, rect, Area, Brushes, Font, Theme};
-use crate::script::{Drawing, Script};
+use crate::drawing::Drawing;
+use crate::platform::Brushes;
+use crate::script::Script;
 use crate::text::Texts;
+use crate::theme::{color, contains, grown, rect, Area, Font, Icon, Theme};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -37,9 +39,8 @@ const SWITCHES: &[&str] =
 /// How many minutes without you until it falls asleep.
 const NAPS: &[i64] = &[1, 5, 15, 30];
 /// Their names and their icons.
-pub const TABS: &[(&str, &str)] =
-    &[("play", "\u{E7FC}"), ("look", "\u{E790}"), ("habits", "\u{E713}")];
-const PALETTE_ICON: &str = "\u{EF3C}";
+pub const TABS: &[(&str, Icon)] =
+    &[("play", Icon::Play), ("look", Icon::Look), ("habits", Icon::Habits)];
 
 /// What it does right where it stands.
 pub fn acts() -> impl Iterator<Item = &'static str> {
@@ -283,13 +284,13 @@ impl Page<'_> {
     pub fn tabs(&mut self, current: usize) {
         let areas = self.grid(TABS.len(), TABS.len(), 38.0);
         let (on, theme) = (self.on, self.theme);
-        for (i, (area, (name, glyph))) in areas.into_iter().zip(TABS).enumerate() {
+        for (i, (area, (name, icon))) in areas.into_iter().zip(TABS).enumerate() {
             let (is_over, is_current) = (self.target(area, Action::Tab(i)), i == current);
             if is_over || is_current {
                 on.fill(area, 5.0, if is_current { theme.card } else { theme.hover });
             }
             let with = if is_current { theme.text } else { theme.faint };
-            on.write(Font::Icon, glyph, rect(area.left + 14.0, area.top, 20.0, 36.0), with);
+            on.icon(*icon, rect(area.left + 12.0, area.top, 20.0, 36.0), with);
             let label = rect(area.left + 40.0, area.top, area.right - area.left - 44.0, 36.0);
             on.write(Font::Body, &self.tr(&format!("panel.{name}")), label, with);
             if is_current {
@@ -357,7 +358,7 @@ impl Page<'_> {
         }
         if let Some(last) = areas.last() {
             self.tile(*last, !COATS.contains(&current.as_str()), Action::PickColor);
-            self.on.write_centred(Font::Icon, PALETTE_ICON, *last, self.theme.faint);
+            self.on.icon(Icon::Palette, *last, self.theme.faint);
         }
     }
 

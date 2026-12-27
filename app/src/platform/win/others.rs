@@ -1,7 +1,8 @@
 //! What can be known of the windows of other programs without disturbing them: whose they are, what their
 //! title says and whether they take up a whole monitor.
 
-use crate::screen::{describe, Output};
+use super::screen::describe;
+use crate::geometry::{Output, Rect};
 use std::path::PathBuf;
 use windows::core::{BOOL, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
@@ -137,7 +138,7 @@ fn is_minimized(window: HWND) -> bool {
     unsafe { IsIconic(window) }.as_bool()
 }
 
-fn is_as_large_as(window: HWND, bounds: RECT) -> bool {
+fn is_as_large_as(window: HWND, bounds: Rect) -> bool {
     let mut rect = RECT::default();
     // SAFETY: the answer is a variable of ours.
     let is_known = unsafe { GetWindowRect(window, &mut rect) }.is_ok();

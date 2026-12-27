@@ -1,5 +1,6 @@
-//! The settings, in %APPDATA%\DeskBuddy\settings.json. Same names and values as in the plugin.
+//! The settings, in settings.json. Same names and values as in the plugin.
 
+use crate::platform;
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -83,8 +84,7 @@ fn open(path: &Path) -> Map<String, Value> {
 
 impl Config {
     pub fn load() -> Self {
-        let home = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-        let path = home.join("DeskBuddy").join("settings.json");
+        let path = platform::settings_folder().unwrap_or_default().join("settings.json");
         let values = Value::Object(open(&path));
         Self { values, path }
     }

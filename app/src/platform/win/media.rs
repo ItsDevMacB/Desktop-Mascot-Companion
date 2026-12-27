@@ -2,7 +2,8 @@
 //! is the title of their window that says which page it is. And a few players tell nothing at all: those
 //! are found by the sound they make.
 
-use crate::others::{has_inside, process_of, program_of, windows_in_sight, Window};
+use super::others::{has_inside, process_of, program_of, windows_in_sight, Window};
+use crate::playing::Playing;
 use std::time::{Duration, Instant};
 use windows::core::{Error, Interface, Result, RuntimeType};
 use windows::Media::Control::{
@@ -26,19 +27,6 @@ const EVERY: Duration = Duration::from_secs(2);
 const LONGEST: usize = 300;
 /// How long anybody gets to answer.
 const PATIENCE: Duration = Duration::from_secs(2);
-
-/// What is known of what is playing. Telling music from video is up to lib/media.luau.
-#[derive(Clone, Default, PartialEq, Debug)]
-pub struct Playing {
-    pub app: String,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    /// The address of the page, as far as its window lets know.
-    pub url: String,
-    /// "music" or "video", when it is known for sure.
-    pub kind: Option<&'static str>,
-}
 
 // ── The page a browser is on ─────────────────────────────────────────────────
 

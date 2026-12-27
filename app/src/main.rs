@@ -1,40 +1,42 @@
-//! Desk Buddy for Windows 11. One thread and one loop: Windows leaves its messages in a queue, and the
-//! loop lets the pet live, looks around and answers to them. Between one thing and the next, it sleeps.
+//! Desk Buddy, on its own: for Windows 11 and for Linux. One thread and one loop: the system leaves its
+//! messages in a queue, and the loop lets the pet live, looks around and answers to them. Between one thing
+//! and the next, it sleeps. What each system does its own way is in platform/.
 #![windows_subsystem = "windows"]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod app;
 mod claude;
 mod config;
-mod ears;
+mod drawing;
+mod event;
+mod geometry;
 mod journal;
-mod media;
-mod others;
 mod page;
-mod paint;
 mod panel;
 mod pet;
+mod platform;
+mod playing;
 mod rhythm;
-mod screen;
 mod script;
 mod selftest;
-mod senses;
-mod shell;
-mod startup;
 mod text;
+mod theme;
 
 use journal::{log, trace};
 use std::path::Path;
+
+/// Whatever goes wrong ends up in the log, so all it needs is to know how to say it.
+type Fallible<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() {
     journal::mind_panics();
     let words: Vec<String> = std::env::args().skip(1).collect();
     let order = words.join(" ");
-    let turn = startup::Turn::wait();
-    let outcome = match (words.first().map(String::as_str), shell::running()) {
+    let turn = platform::Turn::wait();
+    let outcome = match (words.first().map(String::as_str), platform::running()) {
         (Some("selftest"), _) => selftest::run(Path::new(words.get(1).map_or(".", String::as_str))),
         // One is enough: a second one only passes on what it was told, unless it is a newer version.
-        (_, Some(other)) if !startup::takes_over(other) => shell::pass_on(other, &order)
+        (_, Some(other)) if !platform::takes_over(other) => platform::pass_on(other, &order)
             .then_some(())
             .ok_or_else(|| "the one that is running does not answer".into()),
         _ => app::run(&order, turn),

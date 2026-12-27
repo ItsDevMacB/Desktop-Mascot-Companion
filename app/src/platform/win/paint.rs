@@ -1,7 +1,8 @@
 //! What the menu is painted with: the colours of Windows, its letters and a few shapes. Direct2D works
 //! on the processor here, which takes far less memory than waking the graphics card up for a menu.
 
-use crate::screen::Picture;
+use super::screen::Picture;
+use crate::theme::{grown, Area, Color, Font, Icon, Look};
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -10,80 +11,39 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 
-pub type Color = D2D1_COLOR_F;
-pub type Area = D2D_RECT_F;
-
-pub fn color(rgb: u32) -> Color {
-    let part = |shift: u32| (rgb >> shift & 255) as f32 / 255.0;
-    Color { r: part(16), g: part(8), b: part(0), a: 1.0 }
-}
-
-pub fn rect(x: f32, y: f32, width: f32, height: f32) -> Area {
-    Area { left: x, top: y, right: x + width, bottom: y + height }
-}
-
-pub fn contains(area: &Area, (x, y): (f32, f32)) -> bool {
-    x >= area.left && x < area.right && y >= area.top && y < area.bottom
-}
-
-/// The same area with its edges further out, or further in with a negative number.
-pub fn grown(area: Area, by: f32) -> Area {
-    Area {
-        left: area.left - by,
-        top: area.top - by,
-        right: area.right + by,
-        bottom: area.bottom + by,
+/// The palette, the gamepad and the rest, in "Segoe Fluent Icons".
+fn glyph(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Play => "\u{E7FC}",
+        Icon::Look => "\u{E790}",
+        Icon::Habits => "\u{E713}",
+        Icon::Palette => "\u{EF3C}",
     }
 }
 
-pub struct Theme {
-    pub is_dark: bool,
-    pub back: Color,
-    pub card: Color,
-    pub hover: Color,
-    pub line: Color,
-    pub text: Color,
-    pub faint: Color,
-    pub accent: Color,
-    pub on_accent: Color,
+fn area_of(it: Area) -> D2D_RECT_F {
+    D2D_RECT_F { left: it.left, top: it.top, right: it.right, bottom: it.bottom }
 }
 
-impl Theme {
-    /// Light or dark, and the accent, as chosen in the settings of Windows.
-    pub fn current() -> Self {
-        let settings = UISettings::new().ok();
-        let ask = |kind| settings.as_ref().and_then(|it| it.GetColorValue(kind).ok());
-        let is_dark = ask(UIColorType::Background).is_none_or(|back| back.R < 128);
-        let kind = if is_dark { UIColorType::AccentLight2 } else { UIColorType::AccentDark1 };
-        let accent = ask(kind).filter(|it| it.A > 0);
-        let accent = accent.map_or(if is_dark { 0x60CDFF } else { 0x005FB8 }, |it| {
-            (it.R as u32) << 16 | (it.G as u32) << 8 | it.B as u32
-        });
-        let of = |dark, light| color(if is_dark { dark } else { light });
-        Self {
-            is_dark,
-            back: of(0x202020, 0xF3F3F3),
-            card: of(0x2D2D2D, 0xFBFBFB),
-            hover: of(0x383838, 0xEAEAEA),
-            line: of(0x3D3D3D, 0xDEDEDE),
-            text: of(0xFFFFFF, 0x1A1A1A),
-            faint: of(0xC0C0C0, 0x5D5D5D),
-            accent: color(accent),
-            on_accent: of(0x000000, 0xFFFFFF),
-        }
-    }
+fn color_of(it: Color) -> D2D1_COLOR_F {
+    D2D1_COLOR_F { r: it.r, g: it.g, b: it.b, a: it.a }
 }
 
-#[derive(Clone, Copy)]
-pub enum Font {
-    Title,
-    Body,
-    Strong,
-    Small,
-    Icon,
+/// Light or dark, and the accent, as chosen in the settings of Windows.
+pub fn look() -> Look {
+    let settings = UISettings::new().ok();
+    let ask = |kind| settings.as_ref().and_then(|it| it.GetColorValue(kind).ok());
+    let is_dark = ask(UIColorType::Background).is_none_or(|back| back.R < 128);
+    let kind = if is_dark { UIColorType::AccentLight2 } else { UIColorType::AccentDark1 };
+    let accent = ask(kind).filter(|it| it.A > 0);
+    let accent = accent.map(|it| (it.R as u32) << 16 | (it.G as u32) << 8 | it.B as u32);
+    Look { is_dark, accent }
 }
 
-/// In the order of `Font`.
+/// The last of the formats.
+const ICONS: usize = 4;
+
+/// In the order of `Font`, and the one of the icons.
 fn formats() -> Result<[IDWriteTextFormat; 5]> {
     // SAFETY: plain COM calls. Everything they are given lives until they return.
     unsafe {
@@ -130,7 +90,7 @@ impl Brushes {
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let target = factory.CreateDCRenderTarget(&about)?;
-            let brush = target.CreateSolidColorBrush(&color(0), None)?;
+            let brush = target.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
             Ok(Self { target, brush, formats: formats()? })
         }
     }
@@ -143,7 +103,7 @@ impl Brushes {
             self.target.BindDC(picture.dc, &all)?;
             self.target.SetDpi(96.0 * scale, 96.0 * scale);
             self.target.BeginDraw();
-            self.target.Clear(Some(&back));
+            self.target.Clear(Some(&color_of(back)));
         }
         Ok(())
     }
@@ -151,7 +111,7 @@ impl Brushes {
     /// Only what falls inside of an area is painted, until `unclip`.
     pub fn clip(&self, area: &Area) {
         // SAFETY: between `begin` and `end`, and with its own `unclip`.
-        unsafe { self.target.PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED) };
+        unsafe { self.target.PushAxisAlignedClip(&area_of(*area), D2D1_ANTIALIAS_MODE_ALIASED) };
     }
 
     pub fn unclip(&self) {
@@ -159,16 +119,17 @@ impl Brushes {
         unsafe { self.target.PopAxisAlignedClip() };
     }
 
-    pub fn end(&self) -> Result<()> {
+    /// The painting ends up in the same picture that it began with.
+    pub fn end(&self, _picture: &mut Picture) -> Result<()> {
         // SAFETY: it closes what `begin` opened.
         unsafe { self.target.EndDraw(None, None) }
     }
 
     pub fn fill(&self, area: Area, radius: f32, with: Color) {
-        let round = D2D1_ROUNDED_RECT { rect: area, radiusX: radius, radiusY: radius };
+        let round = D2D1_ROUNDED_RECT { rect: area_of(area), radiusX: radius, radiusY: radius };
         // SAFETY: plain COM calls with values of ours.
         unsafe {
-            self.brush.SetColor(&with);
+            self.brush.SetColor(&color_of(with));
             self.target.FillRoundedRectangle(&round, &self.brush);
         }
     }
@@ -176,52 +137,36 @@ impl Brushes {
     /// The outline of an area, on the inside of its edges.
     pub fn outline(&self, area: Area, radius: f32, with: Color, thickness: f32) {
         let inner = grown(area, -thickness / 2.0);
-        let round = D2D1_ROUNDED_RECT { rect: inner, radiusX: radius, radiusY: radius };
+        let round = D2D1_ROUNDED_RECT { rect: area_of(inner), radiusX: radius, radiusY: radius };
         // SAFETY: plain COM calls with values of ours.
         unsafe {
-            self.brush.SetColor(&with);
+            self.brush.SetColor(&color_of(with));
             self.target.DrawRoundedRectangle(&round, &self.brush, thickness, None);
         }
     }
 
     pub fn write(&self, font: Font, text: &str, area: Area, with: Color) {
-        self.put(font, text, area, with, DWRITE_TEXT_ALIGNMENT_LEADING);
+        self.put(font as usize, text, area, with, DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 
     pub fn write_centred(&self, font: Font, text: &str, area: Area, with: Color) {
-        self.put(font, text, area, with, DWRITE_TEXT_ALIGNMENT_CENTER);
+        self.put(font as usize, text, area, with, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 
-    fn put(&self, font: Font, text: &str, area: Area, with: Color, side: DWRITE_TEXT_ALIGNMENT) {
+    /// In the middle of the area.
+    pub fn icon(&self, icon: Icon, area: Area, with: Color) {
+        self.put(ICONS, glyph(icon), area, with, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+
+    fn put(&self, format: usize, text: &str, area: Area, with: Color, side: DWRITE_TEXT_ALIGNMENT) {
         let text: Vec<u16> = text.encode_utf16().collect();
-        let format = &self.formats[font as usize];
+        let format = &self.formats[format];
         let (options, measuring) = (D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         // SAFETY: plain COM calls. The text lives until they return.
         unsafe {
             let _ = format.SetTextAlignment(side);
-            self.brush.SetColor(&with);
-            self.target.DrawText(&text, format, &area, &self.brush, options, measuring);
+            self.brush.SetColor(&color_of(with));
+            self.target.DrawText(&text, format, &area_of(area), &self.brush, options, measuring);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_area_has_its_first_edges_and_not_its_last() {
-        let area = rect(10.0, 20.0, 30.0, 40.0);
-        assert!(contains(&area, (10.0, 20.0)) && contains(&area, (39.9, 59.9)));
-        assert!(!contains(&area, (40.0, 30.0)) && !contains(&area, (20.0, 60.0)));
-        assert!(contains(&grown(area, 1.0), (40.5, 60.5)));
-    }
-
-    #[test]
-    fn takes_colours_apart() {
-        let orange = color(0xD97757);
-        let whole = |part: f32| (part * 255.0).round() as u32;
-        assert_eq!((whole(orange.r), whole(orange.g), whole(orange.b)), (0xD9, 0x77, 0x57));
-        assert_eq!(orange.a, 1.0);
     }
 }

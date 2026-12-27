@@ -1,8 +1,9 @@
 //! Monitors, pictures and the two windows of the pet: the drawing, which the pointer goes through, and
 //! an invisible patch over its body, which is what you grab.
 
-use crate::script::Drawing;
-use std::path::Path;
+use super::shell::{self, Role};
+use crate::drawing::{Canvas, Drawing};
+use crate::geometry::{Output, Rect, Spot};
 use windows::core::{w, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
@@ -14,17 +15,8 @@ pub const CLASS: PCWSTR = w!("DeskBuddy");
 
 // ── Monitors ─────────────────────────────────────────────────────────────────
 
-/// A monitor. Sizes are in pixels at 100 %; `bounds` and `work` are the real ones.
-#[derive(Clone, PartialEq)]
-pub struct Output {
-    pub name: String,
-    pub width: f64,
-    pub height: f64,
-    pub scale: f64,
-    /// Height of the taskbar, when it is at the bottom.
-    pub taskbar: f64,
-    pub bounds: RECT,
-    pub work: RECT,
+fn rect_of(it: RECT) -> Rect {
+    Rect { left: it.left, top: it.top, right: it.right, bottom: it.bottom }
 }
 
 pub fn describe(monitor: HMONITOR) -> Option<Output> {
@@ -48,8 +40,8 @@ pub fn describe(monitor: HMONITOR) -> Option<Output> {
         height: (bounds.bottom - bounds.top) as f64 / scale,
         scale,
         taskbar: (bounds.bottom - work.bottom) as f64 / scale,
-        bounds,
-        work,
+        bounds: rect_of(bounds),
+        work: rect_of(work),
     })
 }
 
@@ -100,20 +92,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// Leaves it in a file, as a BMP.
-    pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
-        const START: u32 = 54;
-        let size = (self.width * self.height * 4) as u32;
-        let mut bytes = b"BM".to_vec();
-        let (width, height) = (self.width as u32, (-self.height) as u32);
-        for number in [START + size, 0, START, 40, width, height, 1 | 32 << 16, 0, size, 0, 0, 0, 0]
-        {
-            bytes.extend(number.to_le_bytes());
-        }
-        self.pixels().iter().for_each(|pixel| bytes.extend((pixel | 0xFF00_0000).to_le_bytes()));
-        std::fs::write(path, bytes)
-    }
-
     pub fn new(width: i32, height: i32) -> Result<Self> {
         let (width, height) = (width.max(1), height.max(1));
         let info = BITMAPINFO {
@@ -146,47 +124,18 @@ impl Picture {
         }
     }
 
-    pub fn pixels(&mut self) -> &mut [u32] {
+    fn pixels(&mut self) -> &mut [u32] {
         // SAFETY: it only waits for Windows to be done with the picture.
         let _ = unsafe { GdiFlush() };
         // SAFETY: the bitmap is this large, lives as long as `self` and is reached only through it.
         unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height) as usize) }
     }
 
-    /// Paints a drawing with its corner at (x, y), without going out of `clip`.
-    pub fn draw(&mut self, drawing: &Drawing, x: i32, y: i32, clip: RECT, dim: f32) {
+    /// To paint on it by hand.
+    pub fn canvas(&mut self) -> Canvas<'_> {
         let (width, height) = (self.width, self.height);
-        let pixels = self.pixels();
-        for rect in drawing.as_chunks::<12>().0 {
-            let side = |at: usize| i16::from_le_bytes([rect[at], rect[at + 1]]) as i32;
-            let color = u32::from_le_bytes([rect[8], rect[9], rect[10], rect[11]]);
-            let (left, right) =
-                ((x + side(0)).max(clip.left).max(0), (x + side(4)).min(clip.right).min(width));
-            let (top, bottom) =
-                ((y + side(2)).max(clip.top).max(0), (y + side(6)).min(clip.bottom).min(height));
-            if left >= right || top >= bottom {
-                continue;
-            }
-            let alpha = ((color >> 24) as f32 * dim) as u32;
-            for row in top..bottom {
-                let line =
-                    &mut pixels[(row * width + left) as usize..(row * width + right) as usize];
-                if alpha >= 255 {
-                    line.fill(color);
-                } else {
-                    line.iter_mut().for_each(|under| *under = over(color, alpha, *under));
-                }
-            }
-        }
+        Canvas { pixels: self.pixels(), width, height }
     }
-}
-
-/// A colour with some opacity over a premultiplied pixel.
-fn over(color: u32, alpha: u32, under: u32) -> u32 {
-    let rest = 255 - alpha;
-    let mix =
-        |shift: u32, top: u32| ((top * alpha + (under >> shift & 255) * rest + 127) / 255) << shift;
-    mix(24, 255) | mix(16, color >> 16 & 255) | mix(8, color >> 8 & 255) | mix(0, color & 255)
 }
 
 impl Drop for Picture {
@@ -203,42 +152,8 @@ impl Drop for Picture {
 
 // ── The windows of the pet ───────────────────────────────────────────────────
 
-/// Where a window is, and which part of its picture is in it.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Spot {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    /// What has been left out on the left and at the top.
-    skipped: (i32, i32),
-}
-
-impl Spot {
-    fn new(x: i32, y: i32, (width, height): (i32, i32), within: Option<RECT>) -> Self {
-        let edge = within.unwrap_or(RECT { left: x, top: y, right: x + width, bottom: y + height });
-        let (left, top) = (x.max(edge.left), y.max(edge.top));
-        let (right, bottom) = ((x + width).min(edge.right), (y + height).min(edge.bottom));
-        Self {
-            x: left,
-            y: top,
-            width: right - left,
-            height: bottom - top,
-            skipped: (left - x, top - y),
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.width <= 0 || self.height <= 0
-    }
-
-    fn has_same_part(&self, other: &Self) -> bool {
-        (self.width, self.height, self.skipped) == (other.width, other.height, other.skipped)
-    }
-}
-
 pub struct Layer {
-    pub window: HWND,
+    window: HWND,
     picture: Picture,
     /// Nothing after painting: Windows has not got the new picture yet.
     spot: Option<Spot>,
@@ -278,6 +193,7 @@ impl Layer {
         )?;
         let mut layer = Self { window, picture, spot: None, is_wanted: false, is_visible: false };
         if is_solid {
+            shell::give_role(window, Role::Grip);
             // As good as invisible, but the pointer finds it: it goes through what has no opacity at all.
             layer.picture.pixels().fill(0x0100_0000);
         }
@@ -285,15 +201,15 @@ impl Layer {
     }
 
     pub fn paint(&mut self, drawing: &Drawing) {
-        self.picture.pixels().fill(0);
-        let all = RECT { left: 0, top: 0, right: self.picture.width, bottom: self.picture.height };
-        self.picture.draw(drawing, 0, 0, all, 1.0);
+        let mut canvas = self.picture.canvas();
+        canvas.pixels.fill(0);
+        canvas.draw(drawing, 0, 0, canvas.all(), 1.0);
         self.spot = None;
     }
 
     /// Puts it there, with its latest picture. Whatever falls out of `within`, which is its monitor, is
     /// not seen on the next one.
-    pub fn place(&mut self, x: i32, y: i32, within: Option<RECT>) {
+    pub fn place(&mut self, x: i32, y: i32, within: Option<Rect>) {
         let spot = Spot::new(x, y, (self.picture.width, self.picture.height), within);
         if self.spot == Some(spot) {
             return;
@@ -386,8 +302,9 @@ impl Drop for Layer {
 /// An icon out of a drawing that is `side` pixels wide and tall.
 pub fn icon(drawing: &Drawing, side: i32) -> Result<HICON> {
     let mut picture = Picture::new(side, side)?;
-    picture.pixels().fill(0);
-    picture.draw(drawing, 0, 0, RECT { left: 0, top: 0, right: side, bottom: side }, 1.0);
+    let mut canvas = picture.canvas();
+    canvas.pixels.fill(0);
+    canvas.draw(drawing, 0, 0, canvas.all(), 1.0);
     // SAFETY: the icon keeps copies of both bitmaps, so they can go as soon as it is made.
     unsafe {
         let mask = CreateBitmap(side, side, 1, 1, None);
@@ -401,35 +318,5 @@ pub fn icon(drawing: &Drawing, side: i32) -> Result<HICON> {
         let icon = CreateIconIndirect(&info);
         let _ = DeleteObject(mask.into());
         icon
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_is_seen_beyond_its_monitor() {
-        let monitor = Some(RECT { left: 0, top: 0, right: 1000, bottom: 800 });
-        let inside = Spot::new(10, 20, (100, 50), monitor);
-        assert_eq!(inside, Spot { x: 10, y: 20, width: 100, height: 50, skipped: (0, 0) });
-        let right = Spot::new(960, 20, (100, 50), monitor);
-        assert_eq!(right, Spot { x: 960, y: 20, width: 40, height: 50, skipped: (0, 0) });
-        let corner = Spot::new(-30, -10, (100, 50), monitor);
-        assert_eq!(corner, Spot { x: 0, y: 0, width: 70, height: 40, skipped: (30, 10) });
-        assert!(Spot::new(1000, 20, (100, 50), monitor).is_empty());
-        assert!(Spot::new(0, -50, (100, 50), monitor).is_empty());
-        assert!(!Spot::new(5000, -50, (100, 50), None).is_empty(), "in your hand it goes anywhere");
-        assert!(
-            !inside.has_same_part(&right)
-                && inside.has_same_part(&Spot::new(0, 0, (100, 50), monitor))
-        );
-    }
-
-    #[test]
-    fn solid_paint_covers_and_half_paint_mixes() {
-        assert_eq!(over(0x00FF_FFFF, 255, 0xFF00_0000), 0xFFFF_FFFF);
-        assert_eq!(over(0x00FF_0000, 0, 0xFF12_3456), 0xFF12_3456);
-        assert_eq!(over(0x00FF_FFFF, 128, 0), 0x8080_8080);
     }
 }

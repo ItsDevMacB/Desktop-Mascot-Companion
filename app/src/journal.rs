@@ -1,12 +1,11 @@
-//! What goes wrong, in %APPDATA%\DeskBuddy\log.txt: without a console, nobody would know otherwise.
+//! What goes wrong, in log.txt: without a console, nobody would know otherwise.
 
+use crate::platform;
 use std::collections::VecDeque;
 use std::fs::{create_dir_all, metadata, rename, OpenOptions};
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
-use windows::Win32::System::SystemInformation::GetLocalTime;
 
 /// How long it gets, in bytes, before it starts another one. Only the one before is kept.
 const LONGEST: u64 = 64 * 1024;
@@ -30,8 +29,7 @@ impl Said {
 }
 
 fn write(line: &str) {
-    let Some(home) = std::env::var_os("APPDATA") else { return };
-    let folder = PathBuf::from(home).join("DeskBuddy");
+    let Some(folder) = platform::log_folder() else { return };
     let path = folder.join("log.txt");
     if metadata(&path).is_ok_and(|it| it.len() > LONGEST) {
         let _ = rename(&path, folder.join("log.old.txt"));
@@ -47,11 +45,7 @@ fn write(line: &str) {
 pub fn log(text: &str) {
     static SAID: LazyLock<Mutex<Said>> = LazyLock::new(Mutex::default);
     if SAID.lock().unwrap_or_else(PoisonError::into_inner).is_news(text) {
-        // SAFETY: it only gives the time.
-        let now = unsafe { GetLocalTime() };
-        let day = format!("{}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay);
-        let time = format!("{:02}:{:02}:{:02}", now.wHour, now.wMinute, now.wSecond);
-        write(&format!("{day} {time}  {text}"));
+        write(&format!("{}  {text}", platform::now()));
     }
 }
 

@@ -1,11 +1,11 @@
 //! The pet on the screen: its drawing, and over its body the patch that you grab.
 
 use crate::config::Config;
-use crate::screen::{Layer, Output};
+use crate::geometry::{Output, Rect};
+use crate::platform::Layer;
 use crate::script::Step;
-use crate::shell::{self, Role};
+use crate::Fallible;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::RECT;
 
 /// On the move it follows the display, but no faster than this.
 const FRAME: Duration = Duration::from_millis(14);
@@ -34,17 +34,16 @@ pub struct Pet {
     pub is_fast: bool,
     pub is_covered: bool,
     /// Where its body is.
-    pub body: RECT,
+    pub body: Rect,
 }
 
 impl Pet {
-    pub fn new(config: &Config, output: &Output, is_covered: bool) -> windows::core::Result<Self> {
+    pub fn new(config: &Config, output: &Output, is_covered: bool) -> Fallible<Self> {
         let unit = unit_for(config.text("size")) as f64 * output.scale;
         let side = |units: i32| (units as f64 * unit).round() as i32;
         let grip = Layer::new(side(BODY.0), side(BODY.1), true)?;
-        shell::give_role(grip.window, Role::Grip);
         let sheet = Layer::new(side(SHEET.0), side(SHEET.1), false)?;
-        let (next, body) = (Instant::now(), RECT::default());
+        let (next, body) = (Instant::now(), Rect::default());
         Ok(Self { sheet, grip, next, is_fast: false, is_covered, body })
     }
 
@@ -64,7 +63,7 @@ impl Pet {
         self.grip.place(gx, gy, within);
         self.show();
         let (width, height) = self.grip.size();
-        self.body = RECT { left: gx, top: gy, right: gx + width, bottom: gy + height };
+        self.body = Rect { left: gx, top: gy, right: gx + width, bottom: gy + height };
         self.is_fast = step.is_fast;
         let rest = Duration::from_secs_f64(step.interval.clamp(10.0, 2000.0) / 1000.0);
         self.next = now + if step.is_fast { FRAME } else { rest };

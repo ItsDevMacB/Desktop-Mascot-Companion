@@ -2,25 +2,21 @@
 
 use crate::claude::Claude;
 use crate::config::Config;
-use crate::ears::Ears;
-use crate::media::{self, Playing};
-use crate::others::Cover;
+use crate::event::{Event, Key, PanelEvent};
+use crate::geometry::Output;
 use crate::page::{any_trick, Action, Sight};
 use crate::panel::Panel;
 use crate::pet::{Pet, HELD, STANDING};
-use crate::screen::{choose_output, icon, output_at_hand, outputs, Output};
+use crate::platform::{self, choose_output, output_at_hand, outputs};
+use crate::platform::{Cover, Ears, Main, Processor, Tray, Turn, Wake};
+use crate::playing::Playing;
 use crate::script::Script;
-use crate::senses::{self, Processor};
-use crate::shell::{self, Event, PanelEvent, Role, Tray};
-use crate::startup::{self, Turn};
 use crate::text::Texts;
+use crate::Fallible;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 
-pub type Outcome = Result<(), Box<dyn std::error::Error>>;
 type Media = Arc<Mutex<Option<Playing>>>;
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -35,7 +31,7 @@ struct App {
     config: Config,
     texts: Texts,
     epoch: Instant,
-    main: HWND,
+    main: Main,
     output: Output,
     cover: Cover,
     script: Script,
@@ -70,7 +66,7 @@ fn clock_from(epoch: Instant) -> impl Fn() -> f64 {
 }
 
 impl App {
-    fn new(config: Config, main: HWND) -> Result<Self, Box<dyn std::error::Error>> {
+    fn new(config: Config, main: Main) -> Fallible<Self> {
         let epoch = Instant::now();
         let output = choose_output(&[config.text("monitor"), config.text("home")])
             .ok_or("there is no monitor")?;
@@ -117,7 +113,7 @@ impl App {
     // ── Coming and going ─────────────────────────────────────────────────────
 
     /// Brings it out, with a script of its own from the start.
-    fn come(&mut self) -> Outcome {
+    fn come(&mut self) -> Fallible {
         self.script = Script::new(clock_from(self.epoch))?;
         self.script.configure(&self.config, &self.output)?;
         self.tell("quiet", json!(self.config.is_on("quiet")));
@@ -134,7 +130,7 @@ impl App {
 
     /// The windows of the pet, for its size and the scale of its monitor. Without them it comes out again, in
     /// a while, by itself.
-    fn make_windows(&mut self) -> Outcome {
+    fn make_windows(&mut self) -> Fallible {
         self.pet = None;
         let is_covered = self.is_covered();
         self.pet = Some(Pet::new(&self.config, &self.output, is_covered)?);
@@ -254,17 +250,18 @@ impl App {
     }
 
     fn paint_icon(&mut self) {
-        let side = shell::icon_side();
+        let side = Tray::side();
         // Its body is 36 units wide.
         let unit = side as f64 / 36.0;
         let height = (side + (24.0 * unit) as i32) / 2;
         let Some(drawing) = self.script.act(STANDING, Some(1), unit, side, height) else { return };
-        match (icon(&drawing, side), &mut self.tray) {
-            (Ok(new), Some(tray)) => tray.change(new),
-            (Ok(new), None) => {
-                self.tray = Some(Tray::new(self.main, new, self.texts.get("win.tip")));
-            }
-            (Err(error), _) => crate::log(&format!("it has no icon: {error}")),
+        let done = match &mut self.tray {
+            Some(tray) => tray.change(&drawing),
+            None => Tray::new(self.main, &drawing, self.texts.get("win.tip"))
+                .map(|tray| self.tray = Some(tray)),
+        };
+        if let Err(error) = done {
+            crate::log(&format!("it has no icon: {error}"));
         }
     }
 
@@ -282,7 +279,7 @@ impl App {
         let wants = self.is_awake() && self.config.is_on("watch_typing");
         if wants != self.is_listening {
             self.is_listening = wants;
-            senses::listen_to_keys(self.main, wants);
+            platform::listen_to_keys(self.main, wants);
         }
     }
 
@@ -303,7 +300,7 @@ impl App {
         self.ticks = self.ticks.wrapping_add(1);
         let limit =
             Duration::from_secs(self.config.number("sleep_after").clamp(1, 600) as u64 * 60);
-        let is_away = senses::idle() >= limit;
+        let is_away = platform::idle() >= limit;
         if is_away != self.is_away {
             self.is_away = is_away;
             self.tell("away", json!(is_away));
@@ -334,7 +331,7 @@ impl App {
     }
 
     fn feel_battery(&mut self) {
-        let Some((is_weak, drains)) = senses::battery() else { return };
+        let Some((is_weak, drains)) = platform::battery() else { return };
         self.tell("weak", json!(is_weak));
         if self.was_draining == Some(true) && !drains && !self.config.is_on("quiet") {
             // Somebody has just plugged the computer in.
@@ -377,7 +374,7 @@ impl App {
     /// It listens to the music only while there is some and it is there to dance.
     fn mind_ears(&mut self) {
         let wants = self.is_awake() && self.media_kind.as_deref() == Some("music");
-        self.ears.listen(wants, shell::waker(self.main, shell::BEAT_MESSAGE));
+        self.ears.listen(wants, platform::waker(self.main, Wake::Beat));
     }
 
     // ── Orders ───────────────────────────────────────────────────────────────
@@ -427,7 +424,6 @@ impl App {
         let anchor = self.pet.as_ref().filter(|_| is_beside).map(|pet| pet.body);
         match Panel::open(&self.output, anchor) {
             Ok(panel) => {
-                shell::give_role(panel.window, Role::Panel);
                 self.panel = Some(panel);
                 self.tell("editing", json!(true));
                 self.paint_panel(false);
@@ -457,7 +453,7 @@ impl App {
             monitors: &monitors,
             doing: &self.doing,
             title: self.playing.as_ref().map_or("", |it| &it.title),
-            starts_up: startup::starts_up(),
+            starts_up: platform::starts_up(),
         };
         let painted = panel.paint(&sight, is_new_frame);
         self.next_drawing = Instant::now() + Duration::from_millis(DRAWING_MS);
@@ -481,12 +477,12 @@ impl App {
             }
             Action::Set(key, value) => self.set(&key, value),
             Action::Startup(is_on) => {
-                startup::start_up(is_on);
+                platform::start_up(is_on);
             }
             Action::PickColor => {
                 if let Some(panel) = &mut self.panel {
                     let current = self.config.text("coat");
-                    panel.is_busy = shell::ask_color(self.main, panel.window, current);
+                    panel.ask_color(self.main, current);
                 }
             }
         }
@@ -513,7 +509,7 @@ impl App {
             item("panel.quiet", self.config.is_on("quiet")),
             item("win.quit", false),
         ];
-        if shell::ask_menu(self.main, at, items) {
+        if self.tray.as_ref().is_some_and(|tray| tray.ask(at, items)) {
             self.tray_menus += 1;
         }
     }
@@ -592,10 +588,10 @@ impl App {
         let Some(panel) = &mut self.panel else { return };
         let action = match event {
             PanelEvent::Left => return self.close_panel(),
-            PanelEvent::Key(key) if key == VK_ESCAPE.0 => return self.close_panel(),
+            PanelEvent::Key(Key::Escape) => return self.close_panel(),
             PanelEvent::Move(at) => return panel.point(at),
             PanelEvent::Click => panel.click(),
-            PanelEvent::Key(key) => panel.key(key, shell::is_shift_down()),
+            PanelEvent::Key(key) => panel.key(key),
             PanelEvent::Wheel(notches) => {
                 panel.wheel(notches);
                 None
@@ -610,7 +606,7 @@ impl App {
 
     /// Does what is due and says how long there is until the next thing.
     fn turn(&mut self) -> Duration {
-        while let Some(event) = shell::next_event() {
+        while let Some(event) = platform::next_event() {
             self.handle(event);
         }
         let now = Instant::now();
@@ -625,10 +621,10 @@ impl App {
         }
         let beat = self.epoch.elapsed().as_millis() % KEYS_MS;
         let mut next = self.next_second;
-        if senses::has_keys() {
+        if platform::has_keys() {
             // Just after the clock strikes, and never at any other time.
             if beat < 60 {
-                let count = senses::take_keys();
+                let count = platform::take_keys();
                 self.tell("keys", json!({ "n": count }));
             } else {
                 next = next.min(now + Duration::from_millis((KEYS_MS - beat) as u64 + 5));
@@ -640,7 +636,7 @@ impl App {
             if is_due {
                 self.live(is_fast);
                 if is_fast {
-                    shell::wait_for_display();
+                    platform::wait_for_display();
                 }
             }
             next = self.pet.as_ref().map_or(next, |pet| next.min(pet.next));
@@ -660,24 +656,24 @@ impl App {
 fn mind_startup(config: &mut Config) {
     let is_first = !config.is_on("is_settled");
     // It may be the first time only because it has lost its settings, and you had turned it off.
-    let wants = startup::starts_up() || (is_first && !startup::is_turned_off());
-    let is_done = if wants { startup::start_up(true) } else { startup::keep_up() };
+    let wants = platform::starts_up() || (is_first && !platform::is_turned_off());
+    let is_done = if wants { platform::start_up(true) } else { platform::keep_up() };
     if is_first && is_done {
         config.set("is_settled", json!(true));
     }
 }
 
 /// `turn` is the one of whoever is starting.
-pub fn run(order: &str, turn: Option<Turn>) -> Outcome {
-    let main = shell::prepare()?;
+pub fn run(order: &str, turn: Option<Turn>) -> Fallible {
+    let main = platform::prepare()?;
     // From now on the next one finds it.
     drop(turn);
     let mut app = App::new(Config::load(), main)?;
-    shell::claim_hotkey(main);
+    platform::claim_hotkey(main);
     app.paint_icon();
     mind_startup(&mut app.config);
-    let (media, wake) = (app.media.clone(), shell::waker(main, shell::MEDIA_MESSAGE));
-    media::watch(move |news| {
+    let (media, wake) = (app.media.clone(), platform::waker(main, Wake::Media));
+    platform::watch_media(move |news| {
         if let Ok(mut it) = media.lock() {
             *it = news;
         }
@@ -686,7 +682,7 @@ pub fn run(order: &str, turn: Option<Turn>) -> Outcome {
     app.obey(order);
     while !app.should_quit {
         let rest = app.turn();
-        shell::sleep(rest);
+        platform::sleep(rest);
     }
     Ok(())
 }

@@ -1,0 +1,31 @@
+//! Everything that is done differently on each system, behind the same names. The rest of the program
+//! does not know which one it is on.
+//!
+//! What a platform has to have:
+//!
+//! - `Main`: whatever it takes to wake the loop up from any thread. It can be copied.
+//! - `prepare() -> Fallible<Main>`: whatever has to be done before anything else.
+//! - `next_event()`, `sleep(rest)`, `wait_for_display()`: the queue of what happens, sleeping until there is
+//!   more or time is up, and waiting for the display to be done with the picture before.
+//! - `waker(main, Wake)`: what another thread calls to leave a piece of news in the queue.
+//! - `outputs()`, `choose_output(names)`, `output_at_hand()`: monitors.
+//! - `Layer`: a picture loose on the screen. A solid one cannot be seen, and is what you grab.
+//! - `Picture`, `Flyout`, `Brushes`: the menu: its pixels, its window, and what paints on it.
+//! - `Tray`: the icon by the clock, with its menu.
+//! - `look()`, `language()`, `now()`, `settings_folder()`, `log_folder()`: what the system says.
+//! - `idle()`, `listen_to_keys()`, `has_keys()`, `take_keys()`, `battery()`, `Processor`, `Cover`, `Ears`,
+//!   `watch_media()`, `is_open()`: senses.
+//! - `running()`, `pass_on()`, `takes_over()`, `Turn`, `starts_up()`, `start_up()`, `keep_up()`,
+//!   `is_turned_off()`: starting, one at a time.
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::*;
+
+/// What another thread wakes the loop up for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Wake {
+    Media,
+    Beat,
+}

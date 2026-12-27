@@ -1,8 +1,11 @@
 //! Dealings with Windows: its messages, the icon by the clock, its menu and the colour picker.
 
-use crate::others::process_of;
-use crate::screen::{new_window, CLASS};
-use crate::senses;
+use super::others::process_of;
+use super::screen::{icon, new_window, CLASS};
+use super::senses;
+use crate::drawing::Drawing;
+use crate::event::{Event, Key, PanelEvent};
+use crate::platform::Wake;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -24,41 +27,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub enum Event {
-    Press(f64, f64),
-    Move(f64, f64),
-    Release,
-    AskMenu,
-    TrayClick,
-    /// The same, with the keyboard.
-    TrayKey,
-    /// Where it was asked for: by the pointer or, with the keyboard, by the icon.
-    TrayMenu(i32, i32),
-    /// The one that was chosen in the menu of the icon, from one on, or zero.
-    TrayChoice(usize),
-    TrayGone,
-    Hotkey,
-    Screens,
-    Theme,
-    Resumed,
-    Order(String),
-    Media,
-    Beat,
-    Panel(PanelEvent),
-    /// The one that was chosen in the dialog, as "#rrggbb", if any.
-    Color(Option<String>),
-    Quit,
-}
-
-pub enum PanelEvent {
-    Move(Option<(i32, i32)>),
-    Click,
-    Wheel(f32),
-    Key(u16),
-    Paint,
-    /// Something else is in front now.
-    Left,
-}
+/// The main window: whoever has it can wake the loop up.
+pub type Main = HWND;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Role {
@@ -67,9 +37,9 @@ pub enum Role {
     Panel = 3,
 }
 
-pub const TRAY_MESSAGE: u32 = WM_APP + 1;
-pub const MEDIA_MESSAGE: u32 = WM_APP + 2;
-pub const BEAT_MESSAGE: u32 = WM_APP + 3;
+const TRAY_MESSAGE: u32 = WM_APP + 1;
+const MEDIA_MESSAGE: u32 = WM_APP + 2;
+const BEAT_MESSAGE: u32 = WM_APP + 3;
 const CHOICE_MESSAGE: u32 = WM_APP + 4;
 const COLOR_MESSAGE: u32 = WM_APP + 5;
 /// Goes along with a colour, to tell black from nothing.
@@ -221,9 +191,23 @@ fn panel_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> Option<LRE
             let notches = (w.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32;
             tell(Event::Panel(PanelEvent::Wheel(notches)))
         }
-        WM_KEYDOWN => tell(Event::Panel(PanelEvent::Key(w.0 as u16))),
+        WM_KEYDOWN => tell(Event::Panel(PanelEvent::Key(key_of(w.0 as u16)?))),
         WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => tell(Event::Panel(PanelEvent::Left)),
         WM_CLOSE => tell(Event::Panel(PanelEvent::Left)),
+        _ => return None,
+    })
+}
+
+/// What the menu understands by that key, if anything.
+fn key_of(key: u16) -> Option<Key> {
+    Some(match VIRTUAL_KEY(key) {
+        VK_ESCAPE => Key::Escape,
+        VK_TAB if is_shift_down() => Key::Previous,
+        VK_LEFT | VK_UP => Key::Previous,
+        VK_TAB | VK_RIGHT | VK_DOWN => Key::Next,
+        VK_PRIOR => Key::PageUp,
+        VK_NEXT => Key::PageDown,
+        VK_RETURN | VK_SPACE => Key::Choose,
         _ => return None,
     })
 }
@@ -231,7 +215,7 @@ fn panel_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> Option<LRE
 // ── The main window ──────────────────────────────────────────────────────────
 
 /// Whatever has to be done before anything else. Gives the main window.
-pub fn prepare() -> Result<HWND> {
+pub fn prepare() -> Result<Main> {
     // SAFETY: it is done once, on the main thread and before there is any window.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -304,9 +288,13 @@ fn post(window: isize, message: u32, number: usize) {
     let _ = unsafe { PostMessageW(Some(HWND(window as _)), message, WPARAM(number), LPARAM(0)) };
 }
 
-/// Lets another thread wake the loop up. The window is the main one.
-pub fn waker(window: HWND, message: u32) -> impl Fn() + Send + 'static {
-    let window = window.0 as isize;
+/// Lets another thread wake the loop up.
+pub fn waker(main: Main, wake: Wake) -> impl Fn() + Send + 'static {
+    let window = main.0 as isize;
+    let message = match wake {
+        Wake::Media => MEDIA_MESSAGE,
+        Wake::Beat => BEAT_MESSAGE,
+    };
     move || post(window, message, 0)
 }
 
@@ -330,16 +318,16 @@ pub fn wait_for_display() {
     let _ = unsafe { DwmFlush() };
 }
 
-pub fn is_shift_down() -> bool {
+fn is_shift_down() -> bool {
     // SAFETY: it only gives a number.
     unsafe { GetKeyState(VK_SHIFT.0 as i32) < 0 }
 }
 
 /// Ctrl + Alt + Shift + M hides it and brings it back.
-pub fn claim_hotkey(window: HWND) {
+pub fn claim_hotkey(main: Main) {
     let keys = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: the window is ours.
-    if let Err(error) = unsafe { RegisterHotKey(Some(window), HOTKEY, keys, 'M' as u32) } {
+    if let Err(error) = unsafe { RegisterHotKey(Some(main), HOTKEY, keys, 'M' as u32) } {
         crate::log(&format!("the shortcut is taken: {error}"));
     }
 }
@@ -347,7 +335,7 @@ pub fn claim_hotkey(window: HWND) {
 // ── The icon by the clock ────────────────────────────────────────────────────
 
 pub struct Tray {
-    window: HWND,
+    window: Main,
     icon: HICON,
     tip: String,
     is_there: bool,
@@ -361,10 +349,18 @@ fn copy_into(target: &mut [u16], text: &str) {
 }
 
 impl Tray {
-    pub fn new(window: HWND, icon: HICON, tip: &str) -> Self {
+    /// How large its icon is, in pixels.
+    pub fn side() -> i32 {
+        // SAFETY: it only gives a number.
+        unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16)
+    }
+
+    /// `drawing` is `side` pixels wide and tall.
+    pub fn new(window: Main, drawing: &Drawing, tip: &str) -> Result<Self> {
+        let icon = icon(drawing, Self::side())?;
         let mut tray = Self { window, icon, tip: tip.into(), is_there: false };
         tray.appear();
-        tray
+        Ok(tray)
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -404,13 +400,25 @@ impl Tray {
         }
     }
 
-    pub fn change(&mut self, icon: HICON) {
-        let old = std::mem::replace(&mut self.icon, icon);
+    pub fn change(&mut self, drawing: &Drawing) -> Result<()> {
+        let old = std::mem::replace(&mut self.icon, icon(drawing, Self::side())?);
         // SAFETY: both icons are ours, and by then nobody uses the old one.
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &self.data());
             let _ = DestroyIcon(old);
         }
+        Ok(())
+    }
+
+    /// Opens its menu there. `items` are texts with a mark. The one that is chosen comes as an event, or
+    /// none. Says whether it has opened.
+    pub fn ask(&self, at: (i32, i32), items: Vec<(String, bool)>) -> bool {
+        aside(self.window, CHOICE_MESSAGE, move || {
+            show_menu(at, &items).unwrap_or_else(|error| {
+                crate::log(&format!("the menu of the icon does not open: {error}"));
+                0
+            })
+        })
     }
 }
 
@@ -422,12 +430,6 @@ impl Drop for Tray {
             let _ = DestroyIcon(self.icon);
         }
     }
-}
-
-/// How large its icon is, in pixels.
-pub fn icon_side() -> i32 {
-    // SAFETY: it only gives a number.
-    unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16)
 }
 
 // ── What keeps you busy for a while ──────────────────────────────────────────
@@ -447,17 +449,6 @@ fn aside(main: HWND, message: u32, show: impl FnOnce() -> usize + Send + 'static
         crate::log(&format!("no room for anything else: {error}"));
     }
     started.is_ok()
-}
-
-/// Opens the menu of the icon there. `items` are texts with a mark. The one that is chosen comes as an event,
-/// or none. Says whether it has opened.
-pub fn ask_menu(main: HWND, at: (i32, i32), items: Vec<(String, bool)>) -> bool {
-    aside(main, CHOICE_MESSAGE, move || {
-        show_menu(at, &items).unwrap_or_else(|error| {
-            crate::log(&format!("the menu of the icon does not open: {error}"));
-            0
-        })
-    })
 }
 
 fn show_menu((x, y): (i32, i32), items: &[(String, bool)]) -> Result<usize> {
