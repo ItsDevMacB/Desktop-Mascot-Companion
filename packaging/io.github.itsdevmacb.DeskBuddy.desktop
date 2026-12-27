@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Desk Buddy
+GenericName=Desktop pet
+GenericName[es]=Mascota de escritorio
+Comment=A pixel pet loose on your screen (unofficial fan work)
+Comment[es]=Una mascota de píxeles suelta por tu pantalla (obra de un fan, no oficial)
+Exec=desk-buddy
+Icon=io.github.itsdevmacb.DeskBuddy
+Terminal=false
+Categories=Game;Amusement;
+Keywords=pet;mascot;mascota;

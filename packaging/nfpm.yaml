@@ -1,0 +1,50 @@
+# What goes in the .deb, the .rpm and the package of Arch: see scripts/package.sh. Nothing is written in
+# anybody's home, and nothing starts by itself.
+name: desk-buddy
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+maintainer: ItsDevMacB
+homepage: https://github.com/ItsDevMacB/Desktop-Mascot-Companion
+license: MIT
+section: games
+description: |
+  Desk Buddy, a pixel pet loose on your screen.
+  An unofficial fan work, not made or endorsed by Anthropic.
+
+contents:
+  - src: ${BINARY}
+    dst: /usr/bin/desk-buddy
+    expand: true
+    file_info:
+      mode: 0755
+  - src: packaging/io.github.itsdevmacb.DeskBuddy.desktop
+    dst: /usr/share/applications/io.github.itsdevmacb.DeskBuddy.desktop
+  - src: packaging/io.github.itsdevmacb.DeskBuddy.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.itsdevmacb.DeskBuddy.svg
+  - src: packaging/io.github.itsdevmacb.DeskBuddy.png
+    dst: /usr/share/icons/hicolor/256x256/apps/io.github.itsdevmacb.DeskBuddy.png
+  - src: packaging/io.github.itsdevmacb.DeskBuddy.metainfo.xml
+    dst: /usr/share/metainfo/io.github.itsdevmacb.DeskBuddy.metainfo.xml
+  - dst: /usr/share/desk-buddy
+    type: dir
+  # It says that a package looks after the program, so it does not replace itself.
+  - src: packaging/marker/deb
+    dst: /usr/share/desk-buddy/package
+    packager: deb
+  - src: packaging/marker/rpm
+    dst: /usr/share/desk-buddy/package
+    packager: rpm
+  - src: packaging/marker/archlinux
+    dst: /usr/share/desk-buddy/package
+    packager: archlinux
+  - src: LICENSE
+    dst: /usr/share/doc/desk-buddy/copyright
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-buddy/LICENSE
+    packager: rpm
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-buddy/LICENSE
+    packager: archlinux
