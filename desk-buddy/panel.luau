@@ -10,6 +10,7 @@ local Boxes = require("./lib/boxes.luau")
 local Brain = require("./lib/brain.luau")
 local Pen = require("./lib/pen.luau")
 local Settings = require("./lib/settings.luau")
+local VERSION = require("./lib/version.luau")
 local Wardrobe = require("./lib/wardrobe.luau")
 
 local FRAME_MS = 1000 / Acts.FPS
@@ -350,6 +351,47 @@ local function header()
   })
 end
 
+-- What there is to say of a new version, by its state. `about` is given the one that is running, and
+-- without `yes` there is nothing to choose.
+local CARDS = {
+  offer = { title = "update.offer", about = "update.promise", yes = "update.now" },
+  updating = { title = "update.bringing", about = "update.patience" },
+  failed = { title = "update.failed", about = "update.stays", yes = "update.again" },
+}
+
+local function answer(event, label, variant)
+  return ui.button({
+    key = event,
+    text = tr(label),
+    height = CELL_H,
+    variant = variant,
+    flexGrow = 1,
+    onClick = function()
+      order(event)
+    end,
+  })
+end
+
+-- Goes at the top while there is a new version, unless you have left it for later.
+local function card()
+  local news = noctalia.state.get("news")
+  local words = if news and not news.isPutOff then CARDS[news.state] else nil
+  if not words then
+    return nil
+  end
+  local lines = {
+    ui.label({ text = tr(words.title, { version = news.version }), fontWeight = "bold", maxLines = 1 }),
+    ui.label({ text = tr(words.about, { version = VERSION }), fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
+  }
+  if words.yes then
+    table.insert(lines, ui.row({ gap = GAP }, {
+      answer("update", words.yes, "primary"),
+      answer("later", "update.later", "secondary"),
+    }))
+  end
+  return ui.column({ key = "news", gap = 6, padding = 10, radius = 12, fill = "surface_container_high" }, lines)
+end
+
 local function tabs(current)
   local cells = {}
   for i, it in TABS do
@@ -374,13 +416,18 @@ function render()
   local isShown = noctalia.state.get("shown") ~= false
   local doing = noctalia.state.get("doing") or "stand"
   local tab = noctalia.state.get("tab") or TABS[1][1]
-  panel.render(ui.column({ gap = 10, padding = 4 }, {
+  local parts = {
     header(),
     stage(doing, isShown),
     ui.label({ text = statusText(doing, isShown), maxLines = 1, textAlign = "center" }),
     tabs(tab),
     ui.column({ key = tab, gap = 10, minHeight = BODY_H }, BODY[tab](isShown)),
-  }))
+  }
+  local news = card()
+  if news then
+    table.insert(parts, 2, news)
+  end
+  panel.render(ui.column({ gap = 10, padding = 4 }, parts))
 end
 
 function onSettings()

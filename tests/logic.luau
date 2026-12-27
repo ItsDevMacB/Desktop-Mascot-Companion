@@ -10,6 +10,7 @@ local Jobs = require("./lib/jobs")
 local Media = require("./lib/media")
 local Moods = require("./lib/moods")
 local Pen = require("./lib/pen")
+local Release = require("./lib/release")
 local Senses = require("./lib/senses")
 local Sessions = require("./lib/sessions")
 local Tag = require("./lib/tag")
@@ -1024,6 +1025,44 @@ test("knows the players by the names that Windows gives them", function()
   for i, case in cases do
     eq(Media.kindOf(player(case[1])), case[2], "case " .. i)
   end
+end)
+
+-- ── Versions ─────────────────────────────────────────────────────────────────
+
+test("compares versions as numbers, and does not take anything else for one", function()
+  assert(Release.isNewer("1.10.0", "1.9.9"))
+  assert(Release.isNewer("2.0.0", "1.99.99"))
+  assert(not Release.isNewer("1.2.0", "1.2.0"))
+  assert(not Release.isNewer("1.2.0", "1.10.0"))
+  for _, odd in { "1.3.0-dev", "1.3", "v1.3.0", "1.3.0.1", "", "99999999999999.0.0", 2, false } do
+    assert(not Release.isNewer(odd, "1.2.0") and not Release.isNewer("1.2.0", odd), tostring(odd))
+  end
+end)
+
+test("reads the version of the plugin, and not that of anything inside of it", function()
+  local found = Release.read('id = "x"\r\nversion      = "1.3.0"\r\nplugin_api   = 52\r\ntags = ["a"]\r\n[[setting]]\r\nversion = "9.9.9"\r\n')
+  eq(found.version, "1.3.0")
+  eq(found.api, 52)
+  eq(Release.read('min_version = "1.3.0"\nplugin_api = 52'), nil)
+  eq(Release.read('[x]\nversion = "1.3.0"\nplugin_api = 52'), nil)
+  eq(Release.read('version = "1.3.0"'), nil, "without its API")
+end)
+
+test("finds the source it came from, however its address is written", function()
+  local dir = "/home/me/.local/state/noctalia/plugins/materialized/my pet/desk-buddy"
+  local function from(location, kind)
+    return Release.sourceOf(dir, { source = { { name = "my pet", kind = kind or "git", location = location } } })
+  end
+  for _, address in {
+    "https://github.com/ItsDevMacB/Desktop-Mascot-Companion", "https://github.com/itsdevmacb/desktop-mascot-companion.git/",
+    "git@github.com:ItsDevMacB/Desktop-Mascot-Companion.git",
+  } do
+    eq(from(address), "my pet", address)
+  end
+  eq(from("https://github.com/noctalia-dev/community-plugins"), nil)
+  eq(from("/x/Desktop-Mascot-Companion", "path"), nil)
+  eq(Release.sourceOf("/x/desk-buddy", { source = {} }), nil)
+  eq(Release.sourceOf(nil, nil), nil)
 end)
 
 print(`{passed} passed, {failed} failed`)

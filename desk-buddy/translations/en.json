@@ -86,6 +86,13 @@
     "audio_spectrum": {
       "label": "Dance to the beat",
       "description": "Listens to the loudness of the music. Off, it keeps its own tempo."
+    },
+    "check_updates": {
+      "label": "Tell me about new versions",
+      "description": "Asks GitHub every hour, and you before doing anything. Only if you added it from there."
+    },
+    "release": {
+      "label": "Version"
     }
   },
   "errors": {
@@ -184,6 +191,31 @@
     "climb": "Climb the walls",
     "chase": "Meet a bug",
     "bounce": "Bounce off the walls",
-    "peek": "Hide and peek"
+    "peek": "Hide and peek",
+    "gift": "It brings you a present",
+    "unwrap": "Putting on a new version",
+    "reveal": "Brand new"
+  },
+  "tag": {
+    "offer": "NEW VERSION",
+    "updating": "UNPACKING",
+    "updated": "NOW ON {version}",
+    "failed": "NEXT TIME"
+  },
+  "update": {
+    "offer": "There is a new version: {version}",
+    "promise": "It puts it on by itself and comes back just as you left it.",
+    "how": "Right-click the pet to do it.",
+    "now": "Update",
+    "later": "Later",
+    "bringing": "Unpacking {version}",
+    "patience": "It will be back in a moment, just as you left it.",
+    "fresh": "You are now on {version}",
+    "failed": "The update did not work out",
+    "stays": "You are still on {version}, which works as before.",
+    "again": "Try again",
+    "none": "You have the newest one",
+    "unknown": "GitHub cannot be reached",
+    "needs": "There is a new version, but it needs a newer Noctalia"
   }
 }

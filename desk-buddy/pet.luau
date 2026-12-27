@@ -85,7 +85,7 @@ local feeling = {
   agent = nil, media = nil, isAway = false, isHot = false, isWeak = false, isQuiet = false,
   -- The panel is open: you are looking at it.
   isWatched = false,
-  -- What there is to know of a new version of itself: { state, tag, progress }. The state is "offer",
+  -- What there is to know of a new version of itself: { state, tag, progress, at }. The state is "offer",
   -- "updating", "updated" or "failed", and `tag` what the sign over its head says, in capital letters.
   update = nil,
 }
@@ -572,7 +572,8 @@ local function onUpdate(news)
   local before = if feeling.update then feeling.update.state else nil
   feeling.update = if type(news) == "table" then news else nil
   local state = if feeling.update then feeling.update.state else nil
-  if state == before or not state then
+  -- The same thing again is only how far it has got. A present can come back another day.
+  if not state or (state == before and state == "updating") then
     return
   end
   if state == "updating" and isFree(math.floor(clock * Acts.FPS), noctalia.nowMs()) then
@@ -623,6 +624,7 @@ follow("quiet", "isQuiet")
 follow("editing", "isWatched")
 watch("editing", comeOut)
 feeling.agent = (noctalia.state.get("agent") or {}).state
+feeling.update = noctalia.state.get("update")
 watch("agent", onAgent)
 watch("update", onUpdate)
 watch("hand", onHand)
@@ -706,6 +708,8 @@ function onExit()
     isHeld = hand ~= nil,
     brain = brain.memory(f),
     shift = shift.memory(),
+    -- When the last news of a new version were told, so as not to act on them twice.
+    newsAt = if feeling.update then feeling.update.at else nil,
     notice = if notice then { text = notice.text, age = f - (notice.since or f) } else nil,
   })
 end
@@ -713,9 +717,7 @@ end
 -- With a new version on, it comes out of the box where it got into the old one.
 local function enter()
   x = recall()
-  local news = noctalia.state.get("update")
-  if type(news) == "table" and news.state == "updated" and not feeling.isQuiet then
-    feeling.update = news
+  if feeling.update and feeling.update.state == "updated" and not feeling.isQuiet then
     y = world.ground
     return brain.play({ "reveal" }, 0, context(noctalia.nowMs()))
   end
@@ -753,10 +755,19 @@ local function goOn(before)
   end
 end
 
+-- The new version takes over from the old one so fast that the pet has not even left the screen.
+local function hasJustGrown(before)
+  local news = feeling.update
+  return news ~= nil and news.state == "updated" and news.at ~= before.newsAt and not feeling.isQuiet
+end
+
 lookAround()
 local before = noctalia.state.get("last")
 if type(before) == "table" and noctalia.nowMs() - before.at < BLINK_MS then
   goOn(before)
+  if hasJustGrown(before) then
+    perform("reveal")
+  end
 else
   enter()
 end

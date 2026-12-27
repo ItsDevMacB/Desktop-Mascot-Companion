@@ -151,6 +151,29 @@ local function carry(world, dx, dy)
   hand(world, "up")
 end
 
+local function press(world, node)
+  local props = node.props
+  if props.onClick then
+    local fn = if type(props.onClick) == "string" then world.entries.panel.env[props.onClick] else props.onClick
+    fn()
+  elseif props.onChange then
+    props.onChange(tostring(not props.checked))
+  end
+end
+
+-- Clicks on some buttons of the panel, given by tab and key.
+local function choose(world, tab, keys)
+  if not world.isPanelOpen then
+    world.openPanel()
+  end
+  press(world, world.find("panel", "tab" .. tab))
+  for _, key in keys do
+    press(world, world.find("panel", key))
+  end
+end
+
+local SAVING = 5
+
 -- Noctalia ends and starts again: only the files are left.
 local function reboot(world)
   for name in table.clone(world.entries) do
@@ -498,6 +521,346 @@ test("with the new version on, it comes out of the box where the old one got in"
   settle(world, 30)
 end)
 
+-- One with the plugin added from its git repository, in version 1.2.0, and `version` at the other end.
+local function newGitWorld(version, more)
+  local settings = table.clone(SETTINGS)
+  settings.check_updates = true
+  local world = World.new(settings)
+  world.dir = "/state/plugins/materialized/buddy/desk-buddy"
+  world.plugins = {
+    source = {
+      { name = "official", kind = "git", location = "https://github.com/noctalia-dev/official-plugins" },
+      { name = "buddy", kind = "git", location = "https://github.com/ItsDevMacB/Desktop-Mascot-Companion.git" },
+    },
+  }
+  world.version = "1.2.0"
+  world.answer = { ok = true, status = 200, body = `id = "x"\nversion      = "{version}"\nplugin_api   = 52\n` }
+  for key, value in more or {} do
+    world[key] = value
+  end
+  for _, name in { "service", "panel", "widget" } do
+    world.start(name)
+  end
+  settle(world)
+  return world
+end
+
+local function updateState(world)
+  return if world.state.update then world.state.update.state else nil
+end
+
+local function offeredWorld(version, more)
+  local world = newGitWorld(version, more)
+  assert(world.wait(70, function() return updateState(world) == "offer" end), "never offered")
+  return world
+end
+
+local function answerNotice(world, id)
+  local options = world.notice.options
+  assert(options and options.onAction, "a notice without buttons")
+  world.call("service", options.onAction, id, options.context)
+end
+
+-- Lets hours go by, of which it only lives the first seconds: the computer is asleep the rest.
+local function sleepHours(world, hours)
+  for _ = 1, hours do
+    world.now += 60 * 60 * 1000
+    world.wait(3)
+  end
+end
+
+test("finds a new version a minute later, and offers it with a present, a notice and a card", function()
+  local world = newGitWorld("1.3.0")
+  eq(world.visits, 0, "visits before its time")
+  assert(world.wait(70, function() return updateState(world) == "offer" end), "never offered")
+  waitFor(world, "gift", 5)
+  eq(world.state.update.tag, "tag.offer:1.2.0", "its sign")
+  eq(world.notice.title, "update.offer:1.3.0")
+  world.openPanel()
+  assert(world.find("panel", "news"), "no card in the menu")
+  local present = world.nodes("widget")
+  local isMarked = false
+  for _, node in present do
+    isMarked = isMarked or node.props.fill == "#f5cd55"
+  end
+  assert(isMarked, "nothing in the bar")
+end)
+
+test("offers the same version once a day, and another one at once", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  sleepHours(world, 23)
+  eq(#world.notices, 1, "notices the first day")
+  eq(updateState(world), nil, "old news for the pet")
+  assert(world.visits >= 23, "it stops looking")
+  sleepHours(world, 1)
+  waitFor(world, "gift", 60)
+  eq(#world.notices, 2, "notices the next day")
+  world.answer = { ok = true, status = 200, body = 'version = "1.10.0"\nplugin_api = 52\n' }
+  sleepHours(world, 1)
+  eq(world.notice.title, "update.offer:1.10.0")
+  eq(#world.notices, 3)
+end)
+
+test("starting Noctalia again does not offer it twice the same day, but the menu still has it", function()
+  local world = offeredWorld("1.3.0")
+  reboot(world)
+  settle(world)
+  world.wait(100)
+  eq(#world.notices, 1, "notices")
+  eq(updateState(world), nil, "the pet")
+  eq(world.state.news.version, "1.3.0")
+end)
+
+test("touching the present opens the menu, and touching it later does not", function()
+  local world = offeredWorld("1.3.0")
+  waitFor(world, "gift", 5)
+  hand(world, "down")
+  hand(world, "tap")
+  world.wait(0.1)
+  eq(world.isPanelOpen, true)
+  world.closePanel()
+  settle(world, 60)
+  hand(world, "down")
+  hand(world, "tap")
+  world.wait(0.1)
+  eq(world.isPanelOpen, false)
+end)
+
+test("told yes, it is seen in its box, gets the update and comes out where it was", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  local x, y = bodyAt(world)
+  answerNotice(world, "yes")
+  waitFor(world, "unwrap", 3)
+  world.wait(2.5)
+  eq(#world.updates, 0, "too early to be seen")
+  world.wait(3)
+  eq(table.concat(world.updates, " "), "buddy")
+  assert(world.files["/data/update.json"], "no note")
+  world.wait(3)
+  eq(world.doing(), "unwrap")
+  world.become("1.3.0")
+  waitFor(world, "reveal", 2)
+  eq(world.state.update.tag, "tag.updated:1.3.0", "its sign")
+  local newX, newY = bodyAt(world)
+  assert(math.abs(newX - x) <= 1 and math.abs(newY - y) <= 1, `from {x}, {y} to {newX}, {newY}`)
+  eq(world.notice.body, "update.fresh:1.3.0")
+  eq(world.files["/data/update.json"], nil, "the note")
+  eq(world.state.news, nil, "the card")
+  settle(world, 30)
+end)
+
+test("it comes out of the box only once, whatever starts it again", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  order(world, "update")
+  world.wait(8)
+  world.become("1.3.0")
+  waitFor(world, "reveal", 2)
+  settle(world, 30)
+  for turn, hat in { "crown", "cap" } do
+    world.set({ hat = hat })
+    world.wait(8, function()
+      assert(world.doing() ~= "reveal", `again, turn {turn}`)
+      return false
+    end)
+  end
+  reboot(world)
+  world.wait(100, function()
+    assert(world.doing() ~= "reveal", "again after starting Noctalia")
+    return false
+  end)
+  eq(#world.notices, 2, "notices")
+end)
+
+test("a new version that never comes makes it sad after a while, and it can be tried again", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  answerNotice(world, "yes")
+  world.wait(80)
+  eq(world.doing(), "unwrap")
+  waitFor(world, "gloom", 30)
+  eq(world.notice.title, "update.failed")
+  eq(world.notice.body, "update.stays:1.2.0")
+  eq(world.files["/data/update.json"], nil, "the note")
+  settle(world, 60)
+  answerNotice(world, "yes")
+  waitFor(world, "unwrap", 3)
+  world.wait(8)
+  eq(#world.updates, 2, "tries")
+  world.become("1.3.0")
+  waitFor(world, "reveal", 2)
+end)
+
+test("a command that cannot be run does not keep it in its box", function()
+  local world = offeredWorld("1.3.0", { updateExit = 1 })
+  settle(world, 60)
+  order(world, "update")
+  waitFor(world, "unwrap", 3)
+  waitFor(world, "gloom", 10)
+end)
+
+test("a change of settings in the middle of it does not stop it", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  order(world, "update")
+  world.wait(3)
+  world.set({ hat = "crown" })
+  world.wait(0.2)
+  eq(world.doing(), "unwrap", "before asking for it")
+  world.wait(8)
+  eq(#world.updates, 1)
+  world.set({ hat = "cap" })
+  waitFor(world, "unwrap", 1)
+  world.become("1.3.0")
+  waitFor(world, "reveal", 2)
+  eq(#world.updates, 1, "asked twice")
+end)
+
+test("what was changed in the menu waits for the new version to be saved", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  choose(world, "look", { "hatcrown" })
+  press(world, world.find("panel", "update"))
+  world.wait(1)
+  world.closePanel()
+  world.wait(10)
+  eq(world.saves, 0, "saved in the middle")
+  world.become("1.3.0")
+  waitFor(world, "reveal", 2)
+  world.wait(SAVING)
+  eq(world.config.hat, "crown")
+end)
+
+test("Noctalia closed halfway leaves nothing behind", function()
+  local world = offeredWorld("1.3.0")
+  order(world, "update")
+  world.wait(2)
+  reboot(world)
+  world.wait(0.1)
+  eq(world.files["/data/update.json"], nil, "the note")
+  settle(world)
+  eq(#world.updates, 0)
+end)
+
+test("brought by Noctalia on its own, it comes out of the box all the same, without a notice", function()
+  local world = newGitWorld("1.2.0")
+  world.become("1.3.0")
+  waitFor(world, "reveal", 10)
+  eq(#world.notices, 0)
+  settle(world, 30)
+  world.become("1.2.0")
+  world.wait(5, function()
+    assert(world.doing() ~= "reveal", "for an older one")
+    return false
+  end)
+end)
+
+test("told not to look for new versions, it does not, unless you order it to update", function()
+  local world = newGitWorld("1.3.0")
+  world.set({ check_updates = false })
+  sleepHours(world, 2)
+  eq(world.visits, 0)
+  order(world, "update")
+  waitFor(world, "unwrap", 20)
+  eq(world.visits, 1)
+end)
+
+test("turned off with something on offer, the menu forgets it", function()
+  local world = offeredWorld("1.3.0")
+  world.set({ check_updates = false })
+  world.wait(2)
+  eq(world.state.news, nil)
+end)
+
+test("left for later in the menu, it says nothing until the next day", function()
+  local world = offeredWorld("1.3.0")
+  settle(world, 60)
+  world.openPanel()
+  press(world, world.find("panel", "later"))
+  world.wait(0.2)
+  eq(world.find("panel", "news"), nil, "the card")
+  world.closePanel()
+  sleepHours(world, 20)
+  eq(world.state.news.isPutOff, true)
+  sleepHours(world, 5)
+  eq(world.state.news.isPutOff, nil, "the next day")
+end)
+
+test("from a path, or from another repository, it never looks nor says anything", function()
+  local path = { source = { { name = "buddy", kind = "path", location = "/x/Desktop-Mascot-Companion" } } }
+  local other = { source = { { name = "buddy", kind = "git", location = "https://github.com/noctalia-dev/community-plugins" } } }
+  for _, more in { { dir = "/x/desk-buddy" }, { plugins = path }, { plugins = other }, { plugins = "odd" } } do
+    local world = newGitWorld("1.3.0", more)
+    sleepHours(world, 2)
+    order(world, "update")
+    world.wait(5)
+    eq(world.visits, 0, "visits")
+    eq(#world.notices, 0, "notices")
+    eq(world.state.news, nil, "the menu")
+    eq(world.files["/data/version.json"], nil, "files")
+    world.become("1.3.0")
+    world.wait(5, function()
+      assert(world.doing() ~= "reveal", "it comes out of a box")
+      return false
+    end)
+  end
+end)
+
+test("an answer that makes no sense is no news", function()
+  local function manifest(version, api)
+    return { ok = true, status = 200, body = `version = "{version}"\nplugin_api = {api}\n` }
+  end
+  local good = manifest("1.3.0", 52)
+  local answers = {
+    { ok = true, status = 404, body = good.body },
+    { ok = false, status = 0, body = good.body },
+    { ok = true, status = 200, body = "<html>1.3.0</html>" },
+    { ok = true, status = 200, body = good.body .. string.rep("#", 70000) },
+    { ok = true, status = 200 },
+    manifest("1.1.9", 52), manifest("1.2.0", 52), manifest("1.3.0-dev", 52), manifest("1.3", 52),
+    manifest("1.3.0", 99), manifest("1.3.0", '"x"'),
+  }
+  for i, answer in answers do
+    local world = newGitWorld("1.2.0", { answer = answer })
+    world.wait(100)
+    eq(world.visits, 1, `{i}: visits`)
+    eq(world.state.news, nil, `{i}: the menu`)
+    eq(#world.notices, 0, `{i}: notices`)
+  end
+end)
+
+test("ordered to update with nothing new, it says why", function()
+  local cases = {
+    { "1.2.0", nil, "update.none" },
+    { "1.3.0", { ok = false, status = 0, body = "" }, "update.unknown" },
+    { "1.3.0", { ok = true, status = 200, body = 'version = "1.3.0"\nplugin_api = 99' }, "update.needs" },
+  }
+  for _, case in cases do
+    local world = newGitWorld(case[1], { answer = case[2] })
+    order(world, "update")
+    world.wait(1)
+    eq(world.notice.body, case[3])
+    eq(world.doing(), "stand")
+  end
+end)
+
+test("where notices have no buttons, it says where to find them", function()
+  local world = offeredWorld("1.3.0", { hasButtons = false })
+  eq(world.notice.options, nil)
+  assert(world.notice.body:find("update.how", 1, true), world.notice.body)
+end)
+
+test("sent away, it gets the update without waiting for anybody to see it", function()
+  local world = offeredWorld("1.3.0")
+  order(world, "hide")
+  assert(world.wait(60, function() return not world.entries.pet end), "never leaves")
+  order(world, "update")
+  world.wait(2.5)
+  eq(#world.updates, 1)
+end)
+
 test("plugs itself in when the computer is plugged in", function()
   local world = newWorld()
   world.files["/sys/class/power_supply/BAT0"] = ""
@@ -510,16 +873,6 @@ test("plugs itself in when the computer is plugged in", function()
 end)
 
 -- ── Panel and widget ─────────────────────────────────────────────────────────
-
-local function press(world, node)
-  local props = node.props
-  if props.onClick then
-    local fn = if type(props.onClick) == "string" then world.entries.panel.env[props.onClick] else props.onClick
-    fn()
-  elseif props.onChange then
-    props.onChange(tostring(not props.checked))
-  end
-end
 
 test("every button of the panel does something, and nothing breaks", function()
   local world = settledWorld()
@@ -539,19 +892,6 @@ test("every button of the panel does something, and nothing breaks", function()
   end
   eq(#world.logs, 0, "complaints: " .. table.concat(world.logs, "; "))
 end)
-
--- Clicks on some buttons of the panel, given by tab and key.
-local function choose(world, tab, keys)
-  if not world.isPanelOpen then
-    world.openPanel()
-  end
-  press(world, world.find("panel", "tab" .. tab))
-  for _, key in keys do
-    press(world, world.find("panel", key))
-  end
-end
-
-local SAVING = 5
 
 local function isDrawnIn(world, color)
   for _, node in world.nodes("pet") do

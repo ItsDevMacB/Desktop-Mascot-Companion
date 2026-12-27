@@ -151,6 +151,23 @@ min             = -200
 max             = 600
 advanced        = true
 
+[[setting]]
+key             = "check_updates"
+type            = "bool"
+label_key       = "settings.check_updates.label"
+description_key = "settings.check_updates.description"
+default         = true
+
+# Nobody ever sees or saves this one. An update of only the scripts would leave the old ones running: a
+# default that changes with every version is what makes Noctalia start them all again.
+[[setting]]
+key          = "release"
+type         = "string"
+label_key    = "settings.release.label"
+default      = "1.2.0"
+advanced     = true
+visible_when = { key = "size", values = ["never"] }
+
 [[service]]
 id    = "senses"
 entry = "service.luau"

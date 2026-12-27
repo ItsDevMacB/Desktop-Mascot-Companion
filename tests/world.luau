@@ -93,6 +93,18 @@ function World.new(settings)
     isForgetful = false,
     isPanelOpen = false,
     lacksPython = false,
+    -- Where the plugin is, what the settings say of the plugins, and the version of its code.
+    dir = "/plugin",
+    plugins = nil,
+    version = nil,
+    -- What there is at the only address it asks: { ok, status, body }. Nothing without a connection.
+    answer = { ok = false, status = 0, body = "" },
+    visits = 0,
+    -- Noctalia is 5.6.0 or newer: its notices have buttons.
+    hasButtons = true,
+    -- The updates it has asked for, by the name of the source, and what the command says of them.
+    updates = {},
+    updateExit = 0,
     json = newJson(),
     onLayerMoved = nil,
     onRender = nil,
@@ -106,16 +118,17 @@ function World.new(settings)
     local noctalia = {
       nowMs = function() return world.now end,
       getConfig = function(key) return world.config[key] end,
-      getSetting = function() return nil end,
+      getSetting = function(key) return if key == "plugins" then world.plugins else nil end,
       getColor = function(role) return if role == "primary" then "#336699" else nil end,
       outputs = function() return world.outputs end,
       focusedOutputName = function() return world.outputs[1].name end,
       getenv = function(name) return ({ HOME = "/home/me", XDG_RUNTIME_DIR = "/run/me", WAYLAND_DISPLAY = "wayland-1" })[name] end,
-      pluginDir = function() return "/plugin" end,
+      pluginDir = function() return world.dir end,
       pluginDataDir = function() return "/data" end,
       commandExists = function(name) return name ~= "python3" or not world.lacksPython end,
       readFile = function(path) return world.files[path] end,
       writeFile = function(path, text) world.files[path] = text end,
+      removeFile = function(path) world.files[path] = nil end,
       listDir = function(path)
         local names = {}
         for file in world.files do
@@ -128,7 +141,22 @@ function World.new(settings)
       end,
       json = world.json,
       log = function(text) table.insert(world.logs, text) end,
-      tr = function(key, args) return key .. (if args then ":" .. tostring(args.count) else "") end,
+      tr = function(key, args)
+        local value = args and (args.count or args.version)
+        return if value then `{key}:{value}` else key
+      end,
+      openPath = if world.hasButtons then function() end else nil,
+      notify = function(title, body, options)
+        table.insert(world.notices, title)
+        world.notice = { title = title, body = body, options = options }
+      end,
+      http = function(request, done)
+        assert(request.url:match("^https://raw%.githubusercontent%.com/ItsDevMacB/"), "an unknown address: " .. request.url)
+        assert(request.follow_redirects, "it would not go where it is sent")
+        world.visits += 1
+        table.insert(deliveries, function() done(world.answer) end)
+        return true
+      end,
       mediaPlayer = function() return world.media end,
       systemStats = function() return { cpu = { usagePercent = world.cpu } } end,
       notifyError = function(_, text) table.insert(world.notices, text) end,
@@ -153,8 +181,14 @@ function World.new(settings)
         end,
         unwatch = function() return true end,
       },
-      -- The only command it runs: the one that saves the settings.
+      -- The only commands it runs: the one that updates the plugin and the one that saves the settings.
       runAsync = function(argv, done)
+        if argv[3] == "plugins" then
+          assert(#argv == 5 and table.concat(argv, " ", 1, 4) == "noctalia msg plugins update", "an unknown command")
+          table.insert(world.updates, argv[5])
+          table.insert(deliveries, function() done({ exitCode = world.updateExit, stdout = "", stderr = "" }) end)
+          return true
+        end
         assert(#argv == 5 and table.concat(argv, " ", 1, 3) == "noctalia msg config-set", "an unknown command")
         assert(argv[4] == 'plugin_settings."itsdevmacb/desk-buddy"', "not its settings: " .. argv[4])
         local changes = parseInlineTable(argv[5])
@@ -232,6 +266,9 @@ function World.new(settings)
     local cache = {}
     env.require = function(path)
       local module = path:match("([%w_]+)%.luau$")
+      if module == "version" and world.version then
+        return world.version
+      end
       if cache[module] == nil then
         cache[module] = setfenv(loaders[module], env)()
       end
@@ -299,6 +336,12 @@ function World.new(settings)
       world.stop(name)
       world.start(name)
     end
+  end
+
+  -- Noctalia has brought another version of the plugin: everything starts again with its code.
+  function world.become(version)
+    world.version = version
+    world.set({ release = version })
   end
 
   local function deliver()

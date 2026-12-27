@@ -2,11 +2,13 @@
 -- Its senses. Runs for as long as the plugin is enabled, watches what goes on and publishes it for
 -- the pet: what is playing, whether you are away, how the computer is doing and what Claude Code or
 -- another coding agent is up to. It also shows and hides the pet, saves what is changed in the panel
--- and takes orders over IPC. A change of the configuration starts it again.
+-- and takes orders over IPC. A change of the configuration starts it again, and so does a new version:
+-- that is why there is no onConfigChanged here, which would leave the old code running.
 
 local Art = require("./lib/art.luau")
 local Media = require("./lib/media.luau")
 local Pen = require("./lib/pen.luau")
+local Renewal = require("./lib/renewal.luau")
 local Sessions = require("./lib/sessions.luau")
 local Settings = require("./lib/settings.luau")
 
@@ -310,6 +312,24 @@ local function mindIdle()
   }
 end
 
+-- ── New versions ─────────────────────────────────────────────────────────────
+
+local renewal = Renewal.new()
+
+-- What you say to one of its notices.
+function onAnswer(id)
+  if id == "yes" then
+    renewal.accept()
+  end
+end
+
+-- You have touched the present: what is in it is in the panel.
+noctalia.state.watch("wants", function(wanted)
+  if type(wanted) == "table" and wanted.name == "panel" and not noctalia.state.get("editing") then
+    noctalia.togglePanel(PLUGIN .. ":panel")
+  end
+end)
+
 -- ── Saving what was changed in the panel ─────────────────────────────────────
 
 -- The settings window waits until everything is saved: it does not refresh what it shows.
@@ -369,7 +389,7 @@ local function save()
 end
 
 -- Not while the panel is open: it would close at once. Nor while it is still closing, nor in the
--- middle of a trip, which would be cut short.
+-- middle of a trip, which would be cut short, nor while it puts on a new version.
 local closedTicks = 0
 
 noctalia.state.watch("editing", function()
@@ -379,7 +399,7 @@ end)
 local function saveInPeace()
   closedTicks = if noctalia.state.get("editing") then 0 else closedTicks + 1
   local isPeaceful = not noctalia.state.get("travels") or closedTicks > PATIENCE_TICKS
-  if closedTicks > 1 and isPeaceful then
+  if closedTicks > 1 and isPeaceful and not renewal.isBusy() then
     save()
   end
 end
@@ -417,6 +437,14 @@ function ORDERS.settings()
   save()
 end
 
+function ORDERS.update()
+  renewal.accept()
+end
+
+function ORDERS.later()
+  renewal.putOff()
+end
+
 local function obey(event, payload)
   local order = ORDERS[event]
   if order then
@@ -445,6 +473,7 @@ function update()
   ticks += 1
   mindCompanion()
   saveInPeace()
+  renewal.tick()
   listen()
   forgetAgent()
   if isFollowingClaude() and ticks % CLAUDE_EVERY == 0 then
@@ -500,7 +529,7 @@ if wishes.shown then
 end
 mindIdle()
 noctalia.setUpdateInterval(TICK_MS)
-if not noctalia.state.get("editing") then
+if not noctalia.state.get("editing") and not renewal.isBusy() then
   -- Back because of a change that has just been saved.
   save()
 end
