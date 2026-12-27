@@ -61,8 +61,10 @@ fn program_in(line: &str) -> Option<&Path> {
     line.strip_prefix('"')?.split_once('"').map(|(program, _)| Path::new(program))
 }
 
-/// If what Windows starts is no longer there, it was this one before being moved.
+/// At every start: throws away what an update left, and if what Windows starts is no longer there, it was
+/// this one before being moved.
 pub fn keep_up() {
+    super::install::clean_up();
     let is_lost = line().is_some_and(|line| program_in(&line).is_none_or(|it| !it.exists()));
     if is_lost && !is_turned_off() {
         start_up(true);
@@ -163,11 +165,20 @@ fn version_of(program: &Path) -> Option<Version> {
     Some([(high >> 16) as u16, high as u16, (low >> 16) as u16, low as u16])
 }
 
+/// The version of the one that runs that program. After an update, Windows may know it by the name of this
+/// one, which is the new file: the old one is then the one that the installer moved aside.
+fn version_running(program: &Path) -> Option<Version> {
+    let is_this_one = std::env::current_exe().is_ok_and(|own| own == program);
+    let moved = super::install::old_one(program);
+    let file = if is_this_one && moved.is_file() { &moved } else { program };
+    version_of(file)
+}
+
 /// If the one that is running, to which that window belongs, is an older version, sends it away and says
 /// that its place is free. Otherwise you would open the new one and keep seeing the old one.
 pub fn takes_over(window: HWND) -> bool {
     let process = process_of(window);
-    let theirs = program_of(process).and_then(|program| version_of(&program));
+    let theirs = program_of(process).and_then(|program| version_running(&program));
     if !theirs.is_some_and(|version| version < own_version()) {
         return false;
     }

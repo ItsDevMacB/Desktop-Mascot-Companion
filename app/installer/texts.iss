@@ -1,0 +1,65 @@
+﻿; Made by make.py from app/text and the colours of the menu. Do not edit.
+
+#define Coats "#d97757,#5b9bd5,#5fb89a,#9d84e0,#e0a83e,#de7f9f,#8089a0"
+
+[CustomMessages]
+english.panel_look=Look
+english.panel_habits=Habits
+english.panel_custom=Another color
+english.settings_coat_label=Coat color
+english.settings_size_label=Size
+english.settings_size_small=Small
+english.settings_size_medium=Medium
+english.settings_size_large=Large
+english.settings_size_huge=Huge
+english.settings_pace_label=How lively it is
+english.settings_pace_minimal=Minimal
+english.settings_pace_low=Low
+english.settings_pace_medium=Medium
+english.settings_pace_high=High
+english.settings_watch_typing_label=Type along with you
+english.settings_watch_typing_description=It counts key presses and never keeps which ones.
+english.settings_follow_claude_label=Work along with Claude Code
+english.settings_follow_claude_description=Cooks while Claude works, and lets you know.
+english.settings_follow_chat_label=Notice the Claude chat
+english.settings_follow_chat_description=Sees whether it is answering, never what it says.
+english.settings_captions_label=Name what it is doing
+english.settings_captions_description=A tag over its head while it works.
+english.win_startup=Start when you sign in
+english.coat_d97757=Terracotta
+english.coat_5b9bd5=Blue
+english.coat_5fb89a=Mint
+english.coat_9d84e0=Purple
+english.coat_e0a83e=Amber
+english.coat_de7f9f=Pink
+english.coat_8089a0=Grey
+spanish.panel_look=Aspecto
+spanish.panel_habits=Hábitos
+spanish.panel_custom=Otro color
+spanish.settings_coat_label=Color
+spanish.settings_size_label=Tamaño
+spanish.settings_size_small=Chico
+spanish.settings_size_medium=Mediano
+spanish.settings_size_large=Grande
+spanish.settings_size_huge=Enorme
+spanish.settings_pace_label=Qué tan inquieta es
+spanish.settings_pace_minimal=Mínima
+spanish.settings_pace_low=Baja
+spanish.settings_pace_medium=Media
+spanish.settings_pace_high=Alta
+spanish.settings_watch_typing_label=Escribir contigo
+spanish.settings_watch_typing_description=Cuenta pulsaciones; nunca guarda qué tecla fue.
+spanish.settings_follow_claude_label=Trabajar con Claude Code
+spanish.settings_follow_claude_description=Cocina o forja mientras Claude trabaja, y te avisa.
+spanish.settings_follow_chat_label=Notar el chat de Claude
+spanish.settings_follow_chat_description=Ve si está respondiendo; nunca lee lo que dice.
+spanish.settings_captions_label=Decir qué está haciendo
+spanish.settings_captions_description=Un letrero sobre su cabeza mientras trabaja.
+spanish.win_startup=Arrancar al iniciar sesión
+spanish.coat_d97757=Terracota
+spanish.coat_5b9bd5=Azul
+spanish.coat_5fb89a=Verde menta
+spanish.coat_9d84e0=Morado
+spanish.coat_e0a83e=Ámbar
+spanish.coat_de7f9f=Rosa
+spanish.coat_8089a0=Gris
