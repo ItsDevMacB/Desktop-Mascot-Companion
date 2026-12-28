@@ -2,7 +2,7 @@
 
 use super::others::process_of;
 use super::screen::{icon, new_window, CLASS};
-use super::senses;
+use super::{senses, toast};
 use crate::drawing::Drawing;
 use crate::event::{Event, Key, Notice, PanelEvent, TrayItem};
 use crate::platform::Wake;
@@ -234,6 +234,7 @@ pub fn prepare() -> Result<Main> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    toast::introduce();
     register()?;
     main_window()
 }
@@ -357,8 +358,19 @@ pub struct Tray {
     items: Vec<TrayItem>,
 }
 
-/// Says something by the icon.
+/// Says something where Windows says things, with its buttons if it has been installed. Otherwise, or if
+/// that does not work, by the icon and without them.
 pub fn notify(window: Main, notice: &Notice) -> Result<()> {
+    if !toast::is_known() {
+        return notify_by_icon(window, notice);
+    }
+    toast::show(notice).or_else(|error| {
+        crate::log(&format!("Windows does not take its notice: {error}"));
+        notify_by_icon(window, notice)
+    })
+}
+
+fn notify_by_icon(window: Main, notice: &Notice) -> Result<()> {
     let mut data = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: window,

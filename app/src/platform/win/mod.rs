@@ -14,6 +14,7 @@ mod screen;
 mod senses;
 mod shell;
 mod startup;
+mod toast;
 
 pub use chat::Chat;
 pub use ears::Ears;
