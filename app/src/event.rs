@@ -9,6 +9,7 @@ pub enum Event {
     AskMenu,
     TrayClick,
     /// The same, with the keyboard.
+    #[cfg_attr(not(windows), allow(dead_code))]
     TrayKey,
     /// Where it was asked for: by the pointer or, with the keyboard, by the icon.
     TrayMenu(i32, i32),
@@ -28,6 +29,7 @@ pub enum Event {
     Chat,
     Panel(PanelEvent),
     /// The one that was chosen in the dialog, as "#rrggbb", if any.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Color(Option<String>),
     Quit,
 }
@@ -56,6 +58,7 @@ pub enum PanelEvent {
     /// In notches, up being positive.
     Wheel(f32),
     Key(Key),
+    #[cfg_attr(not(windows), allow(dead_code))]
     Paint,
     /// Something else is in front now.
     Left,

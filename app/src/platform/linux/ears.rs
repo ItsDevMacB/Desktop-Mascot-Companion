@@ -290,7 +290,7 @@ impl Sound {
             let Some(data) = self.inbox.get(at + HEAD..at + HEAD + length) else { break };
             if channel != NONE {
                 self.samples.clear();
-                let samples = data.chunks_exact(4).map(|it| [it[0], it[1], it[2], it[3]]);
+                let samples = data.as_chunks::<4>().0.iter().copied();
                 self.samples.extend(samples.map(f32::from_le_bytes));
                 is_any |= self.samples.iter().any(|it| it.abs() > FAINT);
                 hear(&self.samples);

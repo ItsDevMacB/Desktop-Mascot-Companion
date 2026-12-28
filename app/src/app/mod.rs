@@ -76,6 +76,8 @@ fn clock_from(epoch: Instant) -> impl Fn() -> f64 {
 }
 
 impl App {
+    // Some of these are only a name on one system, and hold something on the other.
+    #[allow(clippy::default_constructed_unit_structs)]
     fn new(config: Config, main: Main) -> Fallible<Self> {
         let epoch = Instant::now();
         let output = choose_output(&[config.text("monitor"), config.text("home")])

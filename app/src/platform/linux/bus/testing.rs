@@ -40,7 +40,7 @@ impl Daemon {
         let (rules, socket) = (folder.join("bus.conf"), folder.join("bus"));
         let text = format!(
             "<busconfig><type>session</type><listen>unix:path={}</listen>\
-             <policy context=\"default\"><allow send_destination=\"*\"/><allow own=\"*\"/>\
+             <policy context=\"default\"><allow send_destination=\"*\"/><allow own=\"*\"/><allow receive_sender=\"*\"/>\
              </policy></busconfig>",
             socket.display()
         );
@@ -89,20 +89,20 @@ impl Daemon {
         let mut bus = self.connect();
         assert!(bus.claim(name).unwrap());
         let (mouth, orders) = channel::<Message>();
-        let (is_on, own) = (Arc::new(AtomicBool::new(true)), bus.name.clone());
+        let is_on = Arc::new(AtomicBool::new(true));
         let is_wanted = is_on.clone();
         let thread = std::thread::spawn(move || {
             while is_wanted.load(Ordering::Relaxed) {
-                orders.try_iter().for_each(|it| drop(bus.send(&it).unwrap()));
+                orders.try_iter().for_each(|it| _ = bus.send(&it).unwrap());
                 while let Some(message) = bus.next().unwrap() {
                     if message.kind != Kind::Signal {
-                        answer(&message).iter().for_each(|it| drop(bus.send(it).unwrap()));
+                        answer(&message).iter().for_each(|it| _ = bus.send(it).unwrap());
                     }
                 }
                 wait_for(bus.fd(), libc::POLLIN, NAP).unwrap();
             }
         });
-        Fake { mouth, is_on, thread: Some(thread), name: own }
+        Fake { mouth, is_on, thread: Some(thread) }
     }
 }
 
@@ -118,8 +118,6 @@ pub struct Fake {
     mouth: Sender<Message>,
     is_on: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    /// ":1.42"
-    pub name: String,
 }
 
 impl Fake {

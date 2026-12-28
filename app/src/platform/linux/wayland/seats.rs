@@ -333,10 +333,10 @@ impl Dispatch<WlKeyboard, u32> for State {
                     state.tell(Event::Panel(PanelEvent::Key(key)));
                 }
             }
-            wl_keyboard::Event::Leave { surface, .. } => {
-                if state.number_of(&surface).is_some_and(|it| state.has_menu_on(it)) {
-                    state.tell(Event::Panel(PanelEvent::Left));
-                }
+            wl_keyboard::Event::Leave { surface, .. }
+                if state.number_of(&surface).is_some_and(|it| state.has_menu_on(it)) =>
+            {
+                state.tell(Event::Panel(PanelEvent::Left));
             }
             _ => {}
         }
