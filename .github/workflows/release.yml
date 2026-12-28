@@ -1,0 +1,167 @@
+# Builds Desk Buddy for Windows and Linux and tries it. A push to main that changes the program, the plugin
+# or the packaging also publishes a release. The branch "next" builds and tries, and publishes nothing.
+# For the whole live test on Windows: gh workflow run release.yml
+name: Release
+on:
+  push:
+    branches: [main, next]
+    paths: ["app/**", "desk-buddy/**", "packaging/**", "install.sh", ".github/workflows/release.yml"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sections:
+        description: "What to try on Windows: startup mouse keys own screen media claude. Nothing is everything"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: python3 scripts/version.py check
+      - id: next
+        run: echo "number=$(python3 scripts/version.py next)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y sway xvfb dbus >/dev/null
+      - run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+        working-directory: app
+      - run: cargo test --locked
+        working-directory: app
+      - name: The plugin
+        run: |
+          curl -sSfLo luau.zip https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip
+          echo "5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9  luau.zip" | sha256sum -c
+          unzip -q luau.zip -d "$RUNNER_TEMP/luau"
+          LUAU="$RUNNER_TEMP/luau/luau" tests/run.sh
+          python3 tests/test_senses.py
+      - name: On screens that nobody sees
+        run: |
+          (cd app && cargo build --locked)
+          scripts/try-screen.sh app/target/debug/desk-buddy
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: python3 scripts/version.py set "$VERSION"
+      - name: One static program for any distribution
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src/app -e OWNER="$(id -u):$(id -g)" \
+            rust:1-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 \
+            sh -c 'apk add -q g++ musl-dev make && cargo build --release --locked && chown -R "$OWNER" target'
+          mkdir out && cp app/target/release/desk-buddy "out/desk-buddy-linux-$ARCH"
+          "out/desk-buddy-linux-$ARCH" --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "linux-${{ matrix.arch }}", path: out }
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: python scripts/version.py set $env:VERSION
+      - run: cargo test --release --locked
+        working-directory: app
+      - run: cargo build --release --locked
+        working-directory: app
+      - name: Try everything it does
+        working-directory: app
+        run: |
+          $test = Start-Process target\release\desk-buddy.exe "selftest tests\shots" -Wait -PassThru
+          if ($test.ExitCode) { Get-Content $env:APPDATA\DeskBuddy\log.txt; exit 1 }
+      - name: See it live
+        shell: powershell
+        timeout-minutes: 30
+        env:
+          SECTIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.sections || 'startup keys' }}
+        run: .\app\tests\live.ps1 "$PWD\app\target\release\desk-buddy.exe" -older '' -only $env:SECTIONS
+      - name: The installer
+        shell: powershell
+        run: .\app\installer\build.ps1 -Exe app\target\release\desk-buddy.exe -Version $env:VERSION -Out "$PWD\out\DeskBuddy-Setup.exe"
+      - name: Install, update and remove
+        shell: powershell
+        timeout-minutes: 10
+        run: .\app\tests\installer.ps1 "$PWD\out\DeskBuddy-Setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: windows-shots, path: app/tests/shots }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: windows, path: out }
+
+  packages:
+    needs: [version, linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "{linux-*,windows}", path: release, merge-multiple: true }
+      - name: Packages and the list of files
+        run: |
+          curl -sSfLo nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
+          echo "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm.tgz" | sha256sum -c
+          tar -xzf nfpm.tgz -C "$RUNNER_TEMP" nfpm
+          chmod +x release/desk-buddy-linux-*
+          NFPM="$RUNNER_TEMP/nfpm" scripts/package.sh release release
+          python3 scripts/release.py pack "$VERSION" release
+      - name: On Debian, Ubuntu, Fedora, Arch, openSUSE and Alpine
+        run: >-
+          scripts/try-linux.sh release "$VERSION" debian:stable ubuntu:latest fedora:latest
+          archlinux:latest opensuse/tumbleweed alpine:latest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: release }
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [version, checks, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: "${{ runner.temp }}/release" }
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "${{ runner.temp }}/release/*" }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT: ${{ github.sha }}
+        run: scripts/publish.sh "$RUNNER_TEMP/release"
