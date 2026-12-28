@@ -1,0 +1,11 @@
+# What Noctalia reads to offer the plugin of this repository. It has to say the same as desk-buddy/plugin.toml.
+[[plugin]]
+id          = "itsdevmacb/desk-buddy"
+name        = "Desk Buddy"
+version     = "1.2.0"
+plugin_api  = 52
+author      = "ItsDevMacB"
+license     = "MIT"
+icon        = "paw"
+description = "A pixel pet loose on your screen: it types, dances and works along with Claude Code. Throw it and see."
+tags        = ["fun", "animation", "media", "ai", "bar", "panel", "service"]

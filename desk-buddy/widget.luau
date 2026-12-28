@@ -1,5 +1,6 @@
 --!nonstrict
--- Its face on the bar. Click for the panel, right click to send it away or call it back.
+-- Its face on the bar. Click for the panel, right click to send it away or call it back. When there
+-- is a new version it has a tiny present by its head.
 --
 -- It also lends the pet its ears: Noctalia only hands the audio spectrum to bar widgets, so this is
 -- where the beat of the music is found. Only the loudness of the bass is looked at.
@@ -22,6 +23,9 @@ local FACES = {
     ".kkkkkkkkkk.", ".rokooookor.", "oroooooooorr", "..oooooooooo", "..oooooooo..", "..o.o..o.o..",
   },
 }
+
+-- The present, bow and box: what goes at the end of the first lines of any face.
+local PRESENT = { "y", "b" }
 
 -- ── Face ─────────────────────────────────────────────────────────────────────
 
@@ -46,23 +50,38 @@ local function line(row)
   return ui.row({ gap = 0 }, boxes)
 end
 
+-- The version that is on offer, unless you have left it for later.
+local function newVersion()
+  local news = noctalia.state.get("news")
+  return if type(news) == "table" and not news.isPutOff then news.version else nil
+end
+
+local function tooltip(isShown, version)
+  if version then
+    return noctalia.tr("update.offer", { version = version })
+  end
+  return noctalia.tr(if isShown then "widget.shown" else "widget.hidden")
+end
+
 local drawn = nil
 
 local function render()
   local isShown = noctalia.state.get("shown") ~= false
   local doing = noctalia.state.get("doing")
   local face = if doing == "sleep" then "asleep" elseif doing == "dance" then "dancing" else "awake"
-  local look = face .. tostring(isShown)
+  local version = newVersion()
+  local look = `{face} {isShown} {version}`
   if look == drawn then
     return
   end
   drawn = look
   local rows = {}
   for i, row in FACES[face] do
-    rows[i] = line(row)
+    local present = if version then PRESENT[i] else nil
+    rows[i] = line(if present then row:sub(1, -2) .. present else row)
   end
   barWidget.render(ui.column({ gap = 0, align = "center", opacity = if isShown then 1 else 0.35 }, rows))
-  barWidget.setTooltip(noctalia.tr(if isShown then "widget.shown" else "widget.hidden"))
+  barWidget.setTooltip(tooltip(isShown, version))
 end
 
 function onClick()
@@ -120,6 +139,7 @@ end
 noctalia.setUpdateInterval(60000)
 noctalia.state.watch("doing", render)
 noctalia.state.watch("shown", render)
+noctalia.state.watch("news", render)
 noctalia.state.watch("coat", function(coat)
   INKS = Art.inksFor(coat)
   drawn = nil
