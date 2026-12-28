@@ -1,7 +1,8 @@
-# Desk Buddy for Windows 11
+# Desk Buddy for Windows 11 and Linux
 
-The same pet as the Noctalia plugin, as a single native program written in Rust. There is nothing to
-install: run `desk-buddy.exe` and it drops in.
+The same pet as the Noctalia plugin, as a single native program written in Rust. On Windows 11 it comes with
+an installer (`DeskBuddy-Setup.exe`); on Linux, `install.sh` or a package: see the [main page](../README.md).
+What follows about Windows holds on Linux too, where the desktop has the same thing.
 
 - Right click the pet, or click its icon by the clock, for the menu. At first Windows 11 keeps the icon
   behind the ^ arrow.
@@ -9,8 +10,7 @@ install: run `desk-buddy.exe` and it drops in.
 - Drag it, throw it, stroke it. Its trips and tricks are the ones in the [plugin](../desk-buddy). With
   several monitors, drop it on the one you want it on.
 - It starts with Windows from the first time you run it. Turn that off in the menu, under *Habits*.
-- To update it, open the new `desk-buddy.exe`: it takes the place of the one that is running, and of the
-  one that starts with Windows.
+- It tells you when there is a newer version, and updates itself if you say yes.
 
 The menu follows the theme, the accent colour and the language of Windows (English or Spanish), and
 works with the keyboard as well.
@@ -88,7 +88,7 @@ Build it on Windows with `cargo build --release`, and test it with `cargo test -
 
 `tests/live.ps1` takes over a whole desktop to try it as a person would: the mouse, the keyboard, browsers,
 players, resolutions and the real Claude Code. It is only for machines that are thrown away afterwards, so
-it runs on GitHub: `gh workflow run windows.yml`.
+it runs on GitHub: `gh workflow run release.yml`.
 
 If something is wrong, look at `%APPDATA%\DeskBuddy\log.txt`. With `DESK_BUDDY_TRACE=1` in its environment
 it also writes down there what it notices and does, the titles of what you play included.
