@@ -80,14 +80,14 @@ impl App {
             self.is_away = is_away;
             self.tell("away", json!(is_away));
         }
-        if self.ticks % 2 == 0 {
+        if self.ticks.is_multiple_of(2) {
             self.look_at_claude();
         }
         let is_followed = self.follows_claude() && self.agent.0 == self.claude.state();
         if self.agent.0 != "idle" && !is_followed && self.agent.1.elapsed() > SILENCE {
             self.hear_agent("idle", None);
         }
-        if self.ticks % 5 == 0 {
+        if self.ticks.is_multiple_of(5) {
             // Windows does not always tell that the taskbar has moved.
             self.look_around();
             self.hot_looks = if self.processor.load() >= HOT { self.hot_looks + 1 } else { 0 };
@@ -128,7 +128,7 @@ impl App {
         let Some(pet) = &mut self.pet else { return };
         pet.cover(is_covered);
         pet.rise(is_above_all);
-        if !is_covered && may_rise && self.ticks % 5 == 0 {
+        if !is_covered && may_rise && self.ticks.is_multiple_of(5) {
             pet.raise();
         }
     }

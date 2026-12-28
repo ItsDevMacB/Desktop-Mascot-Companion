@@ -10,7 +10,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Path "$here\Desk.cs"
 [Desk]::SeePixels()
 $exe = (Get-Item $exe).FullName
-$folder = "$env:APPDATA\DeskBuddy"; $log = "$folder\log.txt"; $own = "$env:LOCALAPPDATA\DeskBuddy\desk-buddy.exe"
+$folder = "$env:APPDATA\DeskBuddy"; $log = "$folder\log.txt"
 $script:failed = @(); $script:mark = 0
 $env:DESK_BUDDY_TRACE = '1'
 New-Item -ItemType Directory -Force $folder | Out-Null
@@ -116,41 +116,37 @@ if (Wants 'startup') {
     Launch $older ''; Start-Sleep 8; "      $((Get-Process desk-buddy).Path)"
     Launch $exe ''; Start-Sleep 6; $now = @(Get-Process desk-buddy)
     Say ($now.Count -eq 1 -and $now[0].Path -eq $exe) 'a newer version takes the place of an older one' ($now.Path -join ', ')
-    Say ((Get-FileHash $own).Hash -eq (Get-FileHash $exe).Hash) 'also as the one that starts with Windows' (Get-Item $own).VersionInfo.FileVersion
   }
   Leave; 1..3 | ForEach-Object { Launch $exe 'start' }; Start-Sleep 8
   Say (@(Get-Process desk-buddy).Count -eq 1) 'three at once are one' ''
 
   # The first time, straight from a download.
-  Leave; Remove-Item $own, "$folder\settings.json" -ErrorAction SilentlyContinue
+  Leave; Remove-Item "$folder\settings.json" -ErrorAction SilentlyContinue
   $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Remove-ItemProperty $run DeskBuddy -ErrorAction SilentlyContinue
   $download = 'C:\download\desk-buddy.exe'; New-Item -ItemType Directory -Force 'C:\download' | Out-Null; Copy-Item $exe $download
   Set-Content $download -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
   # Anybody can leave something with the name of a library among your downloads.
   $names = 'd2d1', 'dwrite', 'dwmapi', 'version', 'comdlg32', 'uxtheme'; $names | ForEach-Object { Copy-Item "$env:SystemRoot\System32\$_.dll" 'C:\download' }
   Launch $download ''; Start-Sleep 5
-  Say ((Get-ItemProperty $run).DeskBuddy -eq "`"$own`" start" -and (Test-Path $own)) 'from the first time, it starts with Windows' (Get-ItemProperty $run).DeskBuddy
-  Say (-not (Get-Item $own -Stream Zone.Identifier -ErrorAction SilentlyContinue)) 'without the mark of what is downloaded' ''
+  Say ((Get-ItemProperty $run).DeskBuddy -eq "`"$download`" start") 'from the first time, it starts with Windows' (Get-ItemProperty $run).DeskBuddy
   $loaded = (Get-Process desk-buddy).Modules.FileName; $planted = $loaded | Where-Object { $_ -like 'C:\download\*.dll' }
   Say ($loaded.Count -gt 10 -and -not $planted) 'none of its libraries come from the downloads' "$($loaded.Count) of them. $planted"
   $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
   if (Test-Path $defender) { "      Defender: $(& $defender -Scan -ScanType 3 -File $exe -DisableRemediation | Select-Object -Last 2)" }
-  Leave; Remove-Item $download; Launch "$env:SystemRoot\System32\cmd.exe" "/c start `"`" $((Get-ItemProperty $run).DeskBuddy)"; Start-Sleep 6
-  Say ((Get-Process desk-buddy -ErrorAction SilentlyContinue).Path -eq $own) 'signing in starts it, even without the download' ''
+  Leave; Launch "$env:SystemRoot\System32\cmd.exe" "/c start `"`" $((Get-ItemProperty $run).DeskBuddy)"; Start-Sleep 6
+  Say ((Get-Process desk-buddy -ErrorAction SilentlyContinue).Path -eq $download) 'signing in starts it' ''
 
   # Turned off in the Task Manager, where it can be turned on as well. Then on and off again in its own menu.
   $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
   if (-not (Test-Path $approved)) { New-Item $approved -Force | Out-Null }
   Leave; Set-ItemProperty $approved DeskBuddy ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
-  if ($older) { Copy-Item $older $own -Force } else { Remove-Item $own }
   Fresh; $veto = (Get-ItemProperty $approved).DeskBuddy
   Say ($veto -and $veto[0] -eq 3) 'turned off in the Task Manager, it stays off' "$veto"
-  Say ((Get-FileHash $own).Hash -eq (Get-FileHash $exe).Hash) 'and up to date, for when you turn it on there' ''
   Say (MenuIn { Order 'menu' }) 'opened again, the program shows its menu' "in $took ms"
-  OnMenu 320 221; [Desk]::Wheel(-30); Start-Sleep 1; Shot 'startup-off'; OnMenu 192 603; Shot 'startup-on'
+  OnMenu 320 221; [Desk]::Wheel(-30); Start-Sleep 1; Shot 'startup-off'; OnMenu 192 469; Shot 'startup-on'
   $veto = (Get-ItemProperty $approved).DeskBuddy
-  Say ((Test-Path $own) -and -not $veto) 'its own switch turns it on again' "$veto"
-  OnMenu 192 603; Say (-not (Get-ItemProperty $run).DeskBuddy) 'and off' ''
+  Say ((Get-ItemProperty $run).DeskBuddy -and -not $veto) 'its own switch turns it on again' "$veto"
+  OnMenu 192 469; Say (-not (Get-ItemProperty $run).DeskBuddy) 'and off' ''
   Keys '{ESC}'; Leave
 
   # Settings that somebody has touched, and not well.
