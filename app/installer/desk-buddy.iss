@@ -89,7 +89,7 @@ Source: "..\assets\desk-buddy.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "pictures\coat-*.png"; Flags: dontcopy
 
 [Icons]
-Name: "{userprograms}\{#Name}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "{#ModelId}"; AppUserModelToastActivatorCLSID: "{{{#ActivatorId}}"; Check: not IsUpdate
+Name: "{userprograms}\{#Name}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "{#ModelId}"; AppUserModelToastActivatorCLSID: "{#ActivatorId}"; Check: not IsUpdate
 Name: "{userdesktop}\{#Name}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "{#ModelId}"; Tasks: desktopicon; Check: not IsUpdate
 
 [Registry]
