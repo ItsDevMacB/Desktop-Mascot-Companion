@@ -1,8 +1,14 @@
-# One file that runs on any Windows 11, with no runtime to install.
+# One file that runs on any Windows 11, with no runtime to install, and whose jumps Windows may check.
 [target.'cfg(windows)']
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "control-flow-guard"]
 
-# The libraries it needs come from Windows, never from the folder it is in: that may be the one of the
-# downloads, where anybody can leave a file with the name of one.
 [target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]
+rustflags = [
+  # The libraries it needs come from Windows, never from the folder it is in: that may be the one of the
+  # downloads, where anybody can leave a file with the name of one.
+  "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+  # The shadow stack of the processor may watch it.
+  "-C", "link-arg=/CETCOMPAT",
+  # No date of the build inside.
+  "-C", "link-arg=/Brepro",
+]
