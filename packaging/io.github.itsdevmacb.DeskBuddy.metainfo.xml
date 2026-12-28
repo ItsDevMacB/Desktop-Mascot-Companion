@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.itsdevmacb.DeskBuddy</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Desk Buddy</name>
+  <summary>A pixel pet loose on your screen, unofficial fan work</summary>
+  <summary xml:lang="es">Una mascota de píxeles suelta por tu pantalla, no oficial</summary>
+  <description>
+    <p>Desk Buddy lives on your screen: it types along with you, dances to your music, works while your
+    coding assistant works, and always finds a way back when you throw it out.</p>
+    <p xml:lang="es">Desk Buddy vive en tu pantalla: teclea contigo, baila con tu música, trabaja mientras
+    trabaja tu asistente de programación y siempre encuentra cómo volver cuando lo lanzas fuera.</p>
+    <p>An unofficial fan project, free and not for profit. It is not made, endorsed or sponsored by
+    Anthropic, and the licence covers the code, not the character or any trademark.</p>
+    <p xml:lang="es">Un proyecto de fan, no oficial, gratuito y sin fines de lucro. Anthropic no lo hace, ni
+    lo respalda ni lo patrocina, y la licencia cubre el código, no el personaje ni las marcas.</p>
+  </description>
+  <developer id="io.github.itsdevmacb">
+    <name>ItsDevMacB</name>
+  </developer>
+  <launchable type="desktop-id">io.github.itsdevmacb.DeskBuddy.desktop</launchable>
+  <url type="homepage">https://github.com/ItsDevMacB/Desktop-Mascot-Companion</url>
+  <url type="bugtracker">https://github.com/ItsDevMacB/Desktop-Mascot-Companion/issues</url>
+  <provides>
+    <binary>desk-buddy</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>
